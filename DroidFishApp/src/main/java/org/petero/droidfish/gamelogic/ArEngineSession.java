@@ -1,6 +1,7 @@
 package org.petero.droidfish.gamelogic;
 
 import org.petero.droidfish.EngineOptions;
+import org.petero.droidfish.BatteryProfile;
 import org.petero.droidfish.engine.DroidComputerPlayer;
 
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ public final class ArEngineSession implements SearchListener, AutoCloseable {
 
     private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1);
     private final Listener listener;
+    private final BatteryProfile profile;
     private DroidComputerPlayer player;
     private volatile int active = -1;
     private List<Move> legal;
@@ -26,6 +28,11 @@ public final class ArEngineSession implements SearchListener, AutoCloseable {
     private boolean closed;
 
     public ArEngineSession(Listener listener) {
+        this(listener, BatteryProfile.BALANCED);
+    }
+
+    public ArEngineSession(Listener listener, BatteryProfile profile) {
+        this.profile = profile;
         this.listener = listener;
         worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
     }
@@ -65,9 +72,12 @@ public final class ArEngineSession implements SearchListener, AutoCloseable {
             started = false;
             try {
                 ensurePlayer();
-                player.queueAnalyzeRequest(DroidComputerPlayer.SearchRequest.analyzeRequest(
+                DroidComputerPlayer.SearchRequest request = DroidComputerPlayer.SearchRequest.analyzeRequest(
                         id, new Position(position), new ArrayList<>(), new Position(position),
-                        false, "stockfish", 2));
+                        false, "stockfish", 2);
+                request.profile = profile;
+                request.liveScan = true;
+                player.queueAnalyzeRequest(request);
                 deadline(id, 10);
             } catch (RuntimeException e) {
                 finish(id);
@@ -138,7 +148,7 @@ public final class ArEngineSession implements SearchListener, AutoCloseable {
                 return;
             if (!started) {
                 started = true;
-                deadline(id, 2);
+                deadline(id, profile.arSeconds);
             }
             if (snapshot.size() >= best.size() && (!best.equals(snapshot) || !evaluations.equals(scores))) {
                 best = snapshot;

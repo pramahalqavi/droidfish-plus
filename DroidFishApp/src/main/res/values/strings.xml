@@ -284,6 +284,23 @@ If you are running on battery power, it is recommended that you change settings 
     <string name="ar_permission">Camera access required. Tap to retry.</string>
     <string name="ar_settings">Enable camera access in Settings. Tap to open.</string>
     <string name="ar_title">AR Scan</string>
+    <string name="battery_profile">Performance &amp; battery</string>
+    <string name="battery_summary">%s · Applies to AR Scan and analysis only</string>
+    <string-array name="battery_profiles">
+        <item>Battery Saver — 1 s AR, depth 16 or 3 s analysis</item>
+        <item>Balanced — 2 s AR, depth 20 or 5 s analysis</item>
+        <item>Performance — 3 s AR, unlimited analysis</item>
+    </string-array>
+    <string-array name="battery_keys" translatable="false">
+        <item>saver</item>
+        <item>balanced</item>
+        <item>performance</item>
+    </string-array>
+    <string name="ar_idle">Camera paused to save battery. Tap to resume.</string>
+    <string name="load_pgn_text">Load game from PGN text</string>
+    <string name="pgn_text_hint">Paste or type one game, e.g. 1. e4 e5 2. Nf3 Nc6 *</string>
+    <string name="pgn_text_invalid">Enter a PGN game with valid moves.</string>
+    <string name="pgn_text_load">Load</string>
     <string name="ar_side">To move</string>
     <string name="ar_side_white">White</string>
     <string name="ar_side_black">Black</string>

@@ -5,7 +5,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ArFrameTrackerTest {
-    private final ArFrameTracker tracker = new ArFrameTracker();
+    private final ArFrameTracker tracker = new ArFrameTracker(4000);
     private final ArBoardGeometry board = new ArBoardGeometry(16,16,128,128);
 
     private ArFrameTracker.Plane plane(int shift, int light) {

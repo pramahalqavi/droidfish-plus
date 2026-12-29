@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import org.petero.droidfish.EngineOptions;
+import org.petero.droidfish.BatteryProfile;
 import org.petero.droidfish.GUIInterface;
 import org.petero.droidfish.GUIInterface.ThinkingInfo;
 import org.petero.droidfish.GameMode;
@@ -66,6 +67,16 @@ public class DroidChessController {
 
     private SearchListener listener;
     private boolean guiPaused = false;
+    private BatteryProfile profile = BatteryProfile.BALANCED;
+
+    public synchronized void setBatteryProfile(BatteryProfile value) {
+        if (profile == value) return;
+        profile = value;
+        if (game != null && gameMode.analysisMode()) {
+            searchId++;
+            updateComputeThreads();
+        }
+    }
     private boolean arScanActive;
 
     /** Suspend background analysis, never an engine playing a game. */
@@ -149,8 +160,11 @@ public class DroidChessController {
 
     /** The chess clocks are stopped when the GUI is paused. */
     public final synchronized void setGuiPaused(boolean paused) {
+        boolean changed = guiPaused != paused;
         guiPaused = paused;
         updateGameMode();
+        if (changed && game != null && gameMode.analysisMode() && profile != BatteryProfile.PERFORMANCE)
+            updateComputeThreads();
     }
 
     /** Set game mode. */
@@ -1060,7 +1074,7 @@ public class DroidChessController {
     /** Start/stop computer thinking/analysis as appropriate. */
     private void updateComputeThreads() {
         boolean alive = game.tree.getGameState() == GameState.ALIVE;
-        if (arScanActive && gameMode.analysisMode()) {
+        if ((arScanActive || (guiPaused && profile != BatteryProfile.PERFORMANCE)) && gameMode.analysisMode()) {
             computerPlayer.stopSearch();
             return;
         }
@@ -1079,6 +1093,7 @@ public class DroidChessController {
                         searchId, ph.first, ph.second,
                         new Position(game.currPos()),
                         game.haveDrawOffer(), engine, effPV);
+                sr.profile = profile;
                 computerPlayer.queueAnalyzeRequest(sr);
             } else if (computersTurn || ponder) {
                 listener.clearSearchInfo(searchId);

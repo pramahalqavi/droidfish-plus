@@ -1262,6 +1262,7 @@ public class DroidFish extends AppCompatActivity
     }
 
     private void readPrefs(boolean restartIfLangChange) {
+        ctrl.setBatteryProfile(BatteryProfile.from(settings.getString(BatteryProfile.KEY, null)));
         int modeNr = getIntSetting("gameMode", 1);
         gameMode = new GameMode(modeNr);
         updateModeViews();
@@ -1781,8 +1782,7 @@ public class DroidFish extends AppCompatActivity
             break;
         }
         case FILE_MENU:
-            if (storageAvailable())
-                reShowDialog(FILE_MENU_DIALOG);
+            reShowDialog(FILE_MENU_DIALOG);
             break;
         case RESIGN:
             if (ctrl.humansTurn())
@@ -2956,6 +2956,45 @@ public class DroidFish extends AppCompatActivity
         }
     }
 
+    private void loadPgnTextDialog() {
+        EditText input = new EditText(this);
+        input.setHint(R.string.pgn_text_hint);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setMinLines(5);
+        input.setMaxLines(12);
+        int margin = Math.round(20 * getResources().getDisplayMetrics().density);
+        android.widget.FrameLayout container = new android.widget.FrameLayout(this);
+        container.setPadding(margin, 0, margin, 0);
+        container.addView(input);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.load_pgn_text)
+                .setView(container)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.pgn_text_load, null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(button -> {
+                    String pgn = input.getText().toString().trim().replaceFirst("^\uFEFF", "").trim();
+                    try {
+                        if (!GameTree.isPlayablePgn(pgn, pgnOptions)) {
+                            input.setError(getString(R.string.pgn_text_invalid));
+                            return;
+                        }
+                        int mode = ctrl.getGameMode().getModeNr();
+                        if (mode != GameMode.ANALYSIS && mode != GameMode.EDIT_GAME)
+                            newGameMode(GameMode.EDIT_GAME);
+                        ctrl.setFENOrPGN(pgn, true);
+                        setBoardFlip(true);
+                        dialog.dismiss();
+                    } catch (ChessParseError e) {
+                        input.setError(getParseErrString(e));
+                    }
+                }));
+        dialog.show();
+    }
+
     private Dialog fileMenuDialog() {
         final int LOAD_LAST_FILE    = 0;
         final int LOAD_GAME         = 1;
@@ -2963,28 +3002,39 @@ public class DroidFish extends AppCompatActivity
         final int LOAD_SCID_GAME    = 3;
         final int SAVE_GAME         = 4;
         final int LOAD_DELETED_GAME = 5;
+        final int LOAD_PGN_TEXT     = 6;
 
         setAutoMode(AutoMode.OFF);
         List<String> lst = new ArrayList<>();
         final List<Integer> actions = new ArrayList<>();
-        if (currFileType() != FT_NONE) {
+        if (storageAvailable() && currFileType() != FT_NONE) {
             lst.add(getString(R.string.load_last_file)); actions.add(LOAD_LAST_FILE);
         }
-        lst.add(getString(R.string.load_game));     actions.add(LOAD_GAME);
-        lst.add(getString(R.string.load_position)); actions.add(LOAD_POS);
+        if (storageAvailable()) {
+            lst.add(getString(R.string.load_game)); actions.add(LOAD_GAME);
+        }
+        lst.add(getString(R.string.load_pgn_text)); actions.add(LOAD_PGN_TEXT);
+        if (storageAvailable()) {
+            lst.add(getString(R.string.load_position)); actions.add(LOAD_POS);
+        }
         if (hasScidProvider()) {
             lst.add(getString(R.string.load_scid_game)); actions.add(LOAD_SCID_GAME);
         }
         if (storageAvailable() && (new File(getAutoSaveFile())).exists()) {
             lst.add(getString(R.string.load_del_game));  actions.add(LOAD_DELETED_GAME);
         }
-        lst.add(getString(R.string.save_game));     actions.add(SAVE_GAME);
+        if (storageAvailable()) {
+            lst.add(getString(R.string.save_game)); actions.add(SAVE_GAME);
+        }
         AlertDialog.Builder builder = new MaterialAlertDialogBuilder(this);
         builder.setTitle(R.string.load_save_menu);
         builder.setItems(lst.toArray(new String[0]), (dialog, item) -> {
             switch (actions.get(item)) {
             case LOAD_LAST_FILE:
                 loadLastFile();
+                break;
+            case LOAD_PGN_TEXT:
+                loadPgnTextDialog();
                 break;
             case LOAD_GAME:
                 selectFile(R.string.select_pgn_file, R.string.pgn_load, "currentPGNFile", pgnDir,

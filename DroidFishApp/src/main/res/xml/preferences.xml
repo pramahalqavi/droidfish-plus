@@ -30,6 +30,13 @@
     </PreferenceCategory>
     <PreferenceCategory
         android:title="@string/prefs_engine_settings">
+        <ListPreference
+            android:key="batteryProfile"
+            android:title="@string/battery_profile"
+            android:summary="@string/battery_summary"
+            android:entries="@array/battery_profiles"
+            android:entryValues="@array/battery_keys"
+            android:defaultValue="balanced"/>
         <CheckBoxPreference
             android:key="ponderMode"
             android:title="@string/prefs_ponderMode_title"

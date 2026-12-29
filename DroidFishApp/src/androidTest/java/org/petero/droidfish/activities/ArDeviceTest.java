@@ -24,6 +24,18 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
 
 public class ArDeviceTest {
+    @Test public void annotatedTextImport() throws Exception {
+        org.petero.droidfish.PGNOptions options = new org.petero.droidfish.PGNOptions();
+        options.imp.comments = true;
+        options.imp.variations = true;
+        String pgn = "[Event \"Text import\"]\n\n1. d4 {note} d5 (1... Nf6) 2. c4 *";
+        assertTrue(org.petero.droidfish.gamelogic.GameTree.isPlayablePgn(pgn, options));
+        org.petero.droidfish.gamelogic.GameTree tree = new org.petero.droidfish.gamelogic.GameTree(null);
+        assertTrue(tree.readPGN(pgn, options));
+        tree.goForward(0);
+        assertEquals(2, tree.variations().size());
+    }
+
     @Test public void cropPrecedesCameraRotation() {
         Bitmap raw = Bitmap.createBitmap(8, 6, Bitmap.Config.ARGB_8888);
         Rect crop = new Rect(2, 1, 6, 4);

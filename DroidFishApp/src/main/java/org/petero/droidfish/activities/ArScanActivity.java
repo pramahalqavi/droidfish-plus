@@ -20,6 +20,7 @@ import androidx.camera.view.PreviewView;
 import androidx.core.content.ContextCompat;
 
 import org.petero.droidfish.R;
+import org.petero.droidfish.BatteryProfile;
 import org.petero.droidfish.gamelogic.ArEngineSession;
 import org.petero.droidfish.gamelogic.ArPosition;
 import org.petero.droidfish.gamelogic.ChessParseError;
@@ -44,6 +45,22 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
     private TextView warning;
     private CompoundButton turn, rotate, wc, bc;
     private ArCamera camera;
+    private BatteryProfile profile;
+    private boolean idle;
+    private final Runnable pauseIdle = () -> {
+        idle = true;
+        stopCamera();
+        message(R.string.ar_idle, v -> {
+            idle = false;
+            start();
+        });
+    };
+
+    private void resetIdleTimer() {
+        status.removeCallbacks(pauseIdle);
+        if (profile.idleMs > 0)
+            status.postDelayed(pauseIdle, profile.idleMs);
+    }
     private ArEngineSession engine;
     private Position analyzedPosition;
     private final LinkedHashMap<String, Analysis> recent = new LinkedHashMap<>();
@@ -68,6 +85,8 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        profile = BatteryProfile.from(android.preference.PreferenceManager
+                .getDefaultSharedPreferences(this).getString(BatteryProfile.KEY, null));
         setContentView(R.layout.ar_scan);
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
             LinearLayout root = findViewById(R.id.ar_root);
@@ -120,7 +139,7 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
     }
 
     private void start() {
-        if (!resumed || camera != null || preview.getWidth() == 0 || preview.getHeight() == 0)
+        if (idle || !resumed || camera != null || preview.getWidth() == 0 || preview.getHeight() == 0)
             return;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -131,10 +150,11 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
             return;
         }
         message(R.string.ar_align, null);
-        camera = new ArCamera(this, preview, this);
+        camera = new ArCamera(this, preview, this, profile);
+        resetIdleTimer();
         camera.start();
         if (engine == null) {
-            engine = new ArEngineSession(this::results);
+            engine = new ArEngineSession(this::results, profile);
             engine.warmUp();
         }
     }
@@ -170,19 +190,20 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
     }
 
     private void stopCamera() {
+        status.removeCallbacks(pauseIdle);
         if (camera == null) return;
         camera.close();
         camera = null;
         lost();
+        if (engine != null) {
+            engine.close();
+            engine = null;
+        }
     }
 
     @Override protected void onPause() {
         resumed = false;
         stopCamera();
-        if (engine != null) {
-            engine.close();
-            engine = null;
-        }
         super.onPause();
     }
 
@@ -203,6 +224,7 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
 
     @Override public void tracked(ArBoardGeometry board) {
         if (!state.stable()) return;
+        resetIdleTimer();
         state.tracked(SystemClock.elapsedRealtime());
         geometry = board;
         overlay.track(board, state.flipped(rotate.isChecked()));
@@ -229,6 +251,7 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
         } else {
             analyze();
         }
+        if (state.hasPosition()) resetIdleTimer();
         return state.hasPosition();
     }
 
@@ -268,7 +291,7 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
             if (legal.size() == 1)
                 display(legal, Collections.singletonList("…"));
             if (engine == null)
-                engine = new ArEngineSession(this::results);
+                engine = new ArEngineSession(this::results, profile);
             engine.search(id, pos, legal);
         }
     }

@@ -5,7 +5,9 @@ import java.nio.ByteBuffer;
 /** Compare camera luminance with the last verified board, without allocating RGB frames. */
 final class ArFrameTracker {
     private static final int SIDE = 64;
-    private static final int REFRESH_MS = 4000;
+    private final int refreshMs;
+
+    ArFrameTracker(int refreshMs) { this.refreshMs = refreshMs; }
     private final int[] reference = new int[SIDE * SIDE];
     private final int[] changed = new int[64];
     private ArBoardGeometry board;
@@ -61,7 +63,7 @@ final class ArFrameTracker {
     private int col(int x) { return (int)(board.left + (x + .5f) * board.width / SIDE); }
     private int row(int y) { return (int)(board.top + (y + .5f) * board.height / SIDE); }
 
-    boolean expired(long now) { return now - timestamp >= REFRESH_MS; }
+    boolean expired(long now) { return now - timestamp >= refreshMs; }
 
     ArBoardGeometry track(Plane plane, long now) {
         if (board == null || expired(now) || !board.fits(plane.width, plane.height))

@@ -5,6 +5,8 @@ import android.graphics.Rect;
 import android.os.SystemClock;
 import android.util.Log;
 import android.util.Size;
+import android.util.Range;
+import org.petero.droidfish.BatteryProfile;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.camera.core.CameraSelector;
@@ -38,11 +40,15 @@ final class ArCamera implements AutoCloseable {
     private ScannerInference model;
     private volatile boolean closed;
     private long nextFrame;
-    private final ArFrameTracker tracker = new ArFrameTracker();
+    private final ArFrameTracker tracker;
+    private final BatteryProfile profile;
+    private int emptyFrames;
     private ScannerInference.Result previous;
     private volatile boolean tracking;
 
-    ArCamera(AppCompatActivity owner, PreviewView view, Listener listener) {
+    ArCamera(AppCompatActivity owner, PreviewView view, Listener listener, BatteryProfile profile) {
+        this.profile = profile;
+        tracker = new ArFrameTracker(profile.refreshMs);
         this.owner = owner;
         this.view = view;
         this.listener = listener;
@@ -64,7 +70,10 @@ final class ArCamera implements AutoCloseable {
                     return;
                 }
                 int rotation = view.getDisplay().getRotation();
-                preview = new Preview.Builder().setTargetRotation(rotation).build();
+                Preview.Builder builder = new Preview.Builder().setTargetRotation(rotation);
+                if (profile != BatteryProfile.PERFORMANCE)
+                    builder.setTargetFrameRate(new Range<>(15, profile == BatteryProfile.SAVER ? 20 : 24));
+                preview = builder.build();
                 preview.setSurfaceProvider(view.getSurfaceProvider());
                 analysis = new ImageAnalysis.Builder().setTargetRotation(rotation)
                         .setTargetResolution(new Size(960, 720))
@@ -84,7 +93,7 @@ final class ArCamera implements AutoCloseable {
         try {
             long now = SystemClock.elapsedRealtime();
             if (closed || now < nextFrame) return;
-            nextFrame = now + 125;
+            nextFrame = now + profile.trackingMs;
             Rect crop = image.getCropRect();
             int rotation = image.getImageInfo().getRotationDegrees();
             ImageProxy.PlaneProxy y = image.getPlanes()[0];
@@ -112,6 +121,10 @@ final class ArCamera implements AutoCloseable {
                 raw.recycle();
             }
             long finished = SystemClock.elapsedRealtime();
+            boolean empty = result.bounds == null || result.fen.startsWith("8/8/8/8/8/8/8/8 ");
+            emptyFrames = empty ? emptyFrames + 1 : 0;
+            if (emptyFrames >= 3 && profile != BatteryProfile.PERFORMANCE)
+                nextFrame = finished + (profile == BatteryProfile.SAVER ? 900 : 500);
             if (Log.isLoggable("ArCamera", Log.DEBUG))
                 Log.d("ArCamera", "convert/scan ms=" + (converted - now) + "/" + (finished - converted));
             // Never let a cached frame count as a second recognition.
@@ -123,7 +136,7 @@ final class ArCamera implements AutoCloseable {
             owner.runOnUiThread(() -> {
                 if (closed) return;
                 ArBoardGeometry b = result.bounds;
-                if (b == null || result.fen.startsWith("8/8/8/8/8/8/8/8 ")) {
+                if (empty) {
                     listener.frame(result, null, 0);
                     return;
                 }

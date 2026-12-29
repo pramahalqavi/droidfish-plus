@@ -595,6 +595,13 @@ public class GameTree {
         return true;
     }
 
+    /** Validate pasted text without modifying the current game or its mode. */
+    public static boolean isPlayablePgn(String pgn, PGNOptions options) throws ChessParseError {
+        if (pgn.isEmpty()) return false;
+        GameTree candidate = new GameTree(null);
+        return candidate.readPGN(pgn, options) && !candidate.variations().isEmpty();
+    }
+
     /** Add game result to the tree. currentNode must be at the end of the main line. */
     private void addResult(String result) {
         if (result.equals("1-0")) {

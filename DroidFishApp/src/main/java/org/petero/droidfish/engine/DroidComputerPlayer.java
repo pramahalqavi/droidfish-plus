@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import org.petero.droidfish.EngineOptions;
+import org.petero.droidfish.BatteryProfile;
 import org.petero.droidfish.book.BookOptions;
 import org.petero.droidfish.book.DroidBook;
 import org.petero.droidfish.book.IOpeningBook.BookPosInput;
@@ -93,6 +94,8 @@ public class DroidComputerPlayer {
 
     /** Information about current/next engine search task. */
     public static final class SearchRequest {
+        public BatteryProfile profile = BatteryProfile.PERFORMANCE;
+        public boolean liveScan;
         int searchId;           // Unique identifier for this search request
         long startTime;         // System time (milliseconds) when search request was created
 
@@ -226,6 +229,27 @@ public class DroidComputerPlayer {
 
     private EngineState engineState = new EngineState();
     private SearchRequest searchRequest = null;
+    private int restoreThreads;
+
+    // Keep temporary analysis limits out of the user's saved UCI configuration.
+    private void limitThreads(int cap) {
+        if (cap == 0) return;
+        UCIOptions.OptionBase opt = uciEngine.getUCIOptions().getOption("Threads");
+        if (!(opt instanceof UCIOptions.SpinOption)) return;
+        UCIOptions.SpinOption threads = (UCIOptions.SpinOption) opt;
+        int limit = Math.max(cap, threads.minValue);
+        if (threads.value > limit) {
+            restoreThreads = threads.value;
+            uciEngine.writeLineToEngine("setoption name Threads value " + limit);
+        }
+    }
+
+    private void restoreThreadCount() {
+        if (restoreThreads > 0) {
+            uciEngine.writeLineToEngine("setoption name Threads value " + restoreThreads);
+            restoreThreads = 0;
+        }
+    }
     private Thread engineMonitor;
 
     /** Constructor. Starts engine process if not already started. */
@@ -398,6 +422,7 @@ public class DroidComputerPlayer {
 
     /** Stop the engine process. */
     public final synchronized void shutdownEngine() {
+        restoreThreads = 0;
         if (uciEngine != null) {
             engineMonitor.interrupt();
             engineMonitor = null;
@@ -681,7 +706,9 @@ public class DroidComputerPlayer {
             uciEngine.writeLineToEngine(posStr.toString());
             uciEngine.setOption("UCI_AnalyseMode", true);
             StringBuilder goStr = new StringBuilder(96);
-            goStr.append("go infinite");
+            limitThreads(sr.profile.threads);
+            // AR uses its own deadline after the first valid principal variation.
+            goStr.append(sr.liveScan ? "go infinite" : sr.profile.analysisCommand());
             if (sr.searchMoves != null) {
                 goStr.append(" searchmoves");
                 for (Move m : sr.searchMoves) {
@@ -794,6 +821,7 @@ public class DroidComputerPlayer {
                 if (tokens[0].equals("info")) {
                     parseInfoCmd(tokens);
                 } else if (tokens[0].equals("bestmove")) {
+                    restoreThreadCount();
                     String bestMove = nTok > 1 ? tokens[1] : "";
                     String nextPonderMoveStr = "";
                     if ((nTok >= 4) && (tokens[2].equals("ponder")))
@@ -813,6 +841,7 @@ public class DroidComputerPlayer {
         case STOP_SEARCH: {
             String[] tokens = tokenize(s);
             if (tokens[0].equals("bestmove")) {
+                restoreThreadCount();
                 uci.writeLineToEngine("isready");
                 engineState.setState(MainState.WAIT_READY);
             }
