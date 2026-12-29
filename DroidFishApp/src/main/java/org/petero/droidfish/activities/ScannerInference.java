@@ -21,10 +21,23 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-public class ScannerInference {
+public class ScannerInference implements AutoCloseable {
+    @Override
+    public void close() {
+        if (tflite != null) {
+            tflite.close();
+            tflite = null;
+        }
+    }
     private static final String TAG = "ScannerInference";
     private Interpreter tflite;
-    private final int INPUT_SIZE = 640;
+    private static final int INPUT_SIZE = 640;
+    // One interpreter per worker. Reuse its large frame buffers during live analysis.
+    private final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(12 * INPUT_SIZE * INPUT_SIZE)
+            .order(ByteOrder.nativeOrder());
+    private final int[] intValues = new int[INPUT_SIZE * INPUT_SIZE];
+    private final float[][][] outputArr = new float[1][17][8400];
+    private final Bitmap inputImage = Bitmap.createBitmap(INPUT_SIZE, INPUT_SIZE, Bitmap.Config.ARGB_8888);
 
     // NAKSTStudio yolov8m-chess-piece-detection classes:
     // 0: board
@@ -59,8 +72,8 @@ public class ScannerInference {
     }
 
     private static MappedByteBuffer loadModelFile(Context context, String modelPath) throws IOException {
-        AssetFileDescriptor fileDescriptor = context.getAssets().openFd(modelPath);
-        try (FileInputStream inputStream = new FileInputStream(fileDescriptor.getFileDescriptor())) {
+        try (AssetFileDescriptor fileDescriptor = context.getAssets().openFd(modelPath);
+             FileInputStream inputStream = fileDescriptor.createInputStream()) {
             FileChannel fileChannel = inputStream.getChannel();
             long startOffset = fileDescriptor.getStartOffset();
             long declaredLength = fileDescriptor.getDeclaredLength();
@@ -78,7 +91,7 @@ public class ScannerInference {
 
     private LetterboxInfo letterbox(Bitmap src, int targetSize) {
         LetterboxInfo info = new LetterboxInfo();
-        info.bitmap = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888);
+        info.bitmap = inputImage;
         Canvas canvas = new Canvas(info.bitmap);
         canvas.drawColor(Color.BLACK);
 
@@ -97,22 +110,29 @@ public class ScannerInference {
         final String fen;
         final boolean flipped;
 
-        Result(String fen, boolean flipped) {
+        // Null when still-image parsing fell back to the entire image.
+        final ArBoardGeometry bounds;
+
+        Result(String fen, boolean flipped, ArBoardGeometry bounds) {
+            this.bounds = bounds;
             this.fen = fen;
             this.flipped = flipped;
         }
     }
 
     Result scanBoard(Bitmap bitmap) {
+        return scanBoard(bitmap, false);
+    }
+
+    Result scanBoard(Bitmap bitmap, boolean live) {
         if (tflite == null) throw new IllegalStateException("Model not loaded");
 
         // 1. Pad and resize maintaining aspect ratio
         LetterboxInfo lb = letterbox(bitmap, INPUT_SIZE);
-        ByteBuffer byteBuffer = convertBitmapToByteBuffer(lb.bitmap);
+        convertBitmapToByteBuffer(lb.bitmap);
 
         // YOLOv8 output tensor shape: [1, 17, 8400]
         // 17 = 4 (bbox: xc, yc, w, h) + 13 classes (0: board, 1..12: chess pieces)
-        float[][][] outputArr = new float[1][17][8400];
 
         try {
             tflite.run(byteBuffer, outputArr);
@@ -166,25 +186,34 @@ public class ScannerInference {
 
         // 3. Non-Maximum Suppression (NMS) on pieces
         List<Detection> finalDetections = applyNMS(pieceDetections, 0.45f);
-        Log.d(TAG, "Detected " + finalDetections.size() + " pieces after NMS");
 
         // 4. Map to 8x8 Grid
         // Determine board area in normalized [0.0, 1.0] coordinates
         float minX, minY, bw, bh;
+        ArBoardGeometry bounds = null;
         if (bestBoard != null && bestBoard.conf > 0.35f && bestBoard.w > 0.15f && bestBoard.h > 0.15f) {
-            Log.d(TAG, "Using detected board: conf=" + bestBoard.conf + " xc=" + bestBoard.xc + " yc=" + bestBoard.yc + " w=" + bestBoard.w + " h=" + bestBoard.h);
             minX = bestBoard.xc - bestBoard.w / 2f;
             minY = bestBoard.yc - bestBoard.h / 2f;
             bw = bestBoard.w;
             bh = bestBoard.h;
+            bounds = ArBoardGeometry.fromModel(minX, minY, bw, bh, INPUT_SIZE,
+                    lb.padX, lb.padY, lb.scaledW, lb.scaledH, bitmap.getWidth(), bitmap.getHeight());
         } else {
-            Log.d(TAG, "Using image content bounds: padX=" + lb.padX + " padY=" + lb.padY);
             minX = (float) lb.padX / INPUT_SIZE;
             minY = (float) lb.padY / INPUT_SIZE;
             bw = (float) lb.scaledW / INPUT_SIZE;
             bh = (float) lb.scaledH / INPUT_SIZE;
         }
 
+        // In live mode a missed board box need not discard good piece detections.
+        // Use the same square shown on the preview, never the entire portrait frame.
+        if (live && (bounds == null || !bounds.fits(bitmap.getWidth(), bitmap.getHeight()))) {
+            bounds = ArBoardGeometry.guide(bitmap.getWidth(), bitmap.getHeight());
+            minX = (lb.padX + bounds.left * lb.scaledW / bitmap.getWidth()) / INPUT_SIZE;
+            minY = (lb.padY + bounds.top * lb.scaledH / bitmap.getHeight()) / INPUT_SIZE;
+            bw = bounds.width * lb.scaledW / bitmap.getWidth() / INPUT_SIZE;
+            bh = bounds.height * lb.scaledH / bitmap.getHeight() / INPUT_SIZE;
+        }
         if (bw <= 0f) bw = 1f;
         if (bh <= 0f) bh = 1f;
 
@@ -208,7 +237,6 @@ public class ScannerInference {
                 if (d.conf > confGrid[row][col]) {
                     confGrid[row][col] = d.conf;
                     board[row][col] = PIECE_MAP[d.classIdx];
-                    Log.d(TAG, "Placed " + PIECE_MAP[d.classIdx] + " at row=" + row + " col=" + col + " (conf=" + d.conf + ")");
                 }
             }
         }
@@ -238,15 +266,11 @@ public class ScannerInference {
         }
 
         fen.append(" w - - 0 1");
-        String resultFen = fen.toString();
-        Log.d(TAG, "Generated FEN: " + resultFen);
-        return new Result(resultFen, orientation.flipped);
+        return new Result(fen.toString(), orientation.flipped, bounds);
     }
 
-    private ByteBuffer convertBitmapToByteBuffer(Bitmap bitmap) {
-        ByteBuffer byteBuffer = ByteBuffer.allocateDirect(4 * INPUT_SIZE * INPUT_SIZE * 3);
-        byteBuffer.order(ByteOrder.nativeOrder());
-        int[] intValues = new int[INPUT_SIZE * INPUT_SIZE];
+    private void convertBitmapToByteBuffer(Bitmap bitmap) {
+        byteBuffer.clear();
         bitmap.getPixels(intValues, 0, bitmap.getWidth(), 0, 0, bitmap.getWidth(), bitmap.getHeight());
 
         int pixel = 0;
@@ -259,7 +283,7 @@ public class ScannerInference {
                 byteBuffer.putFloat((val & 0xFF) / 255.0f);
             }
         }
-        return byteBuffer;
+        byteBuffer.rewind();
     }
 
     private List<Detection> applyNMS(List<Detection> boxes, float iouThreshold) {

@@ -126,4 +126,13 @@
         <item name="android:windowIsFloating">false</item>
         <item name="android:backgroundDimEnabled">true</item>
     </style>
+    <style name="ArToggle">
+        <item name="android:background">@drawable/ar_toggle</item>
+        <item name="android:backgroundTint">@null</item>
+        <item name="android:textColor">@color/ar_toggle_text</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:padding">6dp</item>
+    </style>
 </resources>

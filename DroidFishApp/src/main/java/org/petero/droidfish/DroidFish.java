@@ -1210,8 +1210,10 @@ public class DroidFish extends AppCompatActivity
     @Override
     protected void onResume() {
         lastVisibleMillis = 0;
-        if (ctrl != null)
+        if (ctrl != null) {
+            ctrl.setArScanActive(false);
             ctrl.setGuiPaused(false);
+        }
         notificationActive = true;
         updateNotification();
         Util.applySystemBarAppearance(this);
@@ -1659,6 +1661,7 @@ public class DroidFish extends AppCompatActivity
         SET_STRENGTH,
         EDIT_BOARD,
         SCAN,
+        AR_SCAN,
         SETTINGS,
         FILE_MENU,
         RESIGN,
@@ -1683,6 +1686,7 @@ public class DroidFish extends AppCompatActivity
             new DrawerItem(DrawerItemId.SET_STRENGTH, R.string.set_engine_strength, R.drawable.ic_strength),
             new DrawerItem(DrawerItemId.EDIT_BOARD, R.string.option_edit_board, R.drawable.ic_edit_board),
             new DrawerItem(DrawerItemId.SCAN, R.string.option_scan, R.drawable.ic_scan),
+            new DrawerItem(DrawerItemId.AR_SCAN, R.string.option_ar_scan, R.drawable.ic_scan),
             new DrawerItem(DrawerItemId.FILE_MENU, R.string.option_file, R.drawable.ic_folder),
             new DrawerItem(DrawerItemId.SELECT_BOOK, R.string.option_select_book, R.drawable.ic_book),
             new DrawerItem(DrawerItemId.MANAGE_ENGINES, R.string.option_manage_engines, R.drawable.ic_engine),
@@ -1761,6 +1765,10 @@ public class DroidFish extends AppCompatActivity
             break;
         case EDIT_BOARD:
             startEditBoard(ctrl.getFEN());
+            break;
+        case AR_SCAN:
+            startActivity(new Intent(this, org.petero.droidfish.activities.ArScanActivity.class));
+            ctrl.setArScanActive(true);
             break;
         case SCAN: {
             Intent i = new Intent(DroidFish.this, org.petero.droidfish.activities.ScanActivity.class);

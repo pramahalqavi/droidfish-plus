@@ -59,6 +59,12 @@ public class ScanActivity extends AppCompatActivity {
     }
 
     private void openCamera() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this,
+                android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            androidx.core.app.ActivityCompat.requestPermissions(this,
+                    new String[]{android.Manifest.permission.CAMERA}, REQUEST_IMAGE_CAPTURE);
+            return;
+        }
         Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
         if (intent.resolveActivity(getPackageManager()) != null) {
             try {
@@ -91,6 +97,17 @@ public class ScanActivity extends AppCompatActivity {
             }
         } else {
             finish();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(code, permissions, grants);
+        if (code == REQUEST_IMAGE_CAPTURE) {
+            if (grants.length > 0 && grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                openCamera();
+            else
+                showChoiceDialog();
         }
     }
 
@@ -170,8 +187,7 @@ public class ScanActivity extends AppCompatActivity {
 
         @Override
         protected ScannerInference.Result doInBackground(Void... voids) {
-            try {
-                ScannerInference inference = new ScannerInference(ScanActivity.this);
+            try (ScannerInference inference = new ScannerInference(ScanActivity.this)) {
                 return inference.scanBoard(bitmap);
             } catch (Exception e) {
                 e.printStackTrace();

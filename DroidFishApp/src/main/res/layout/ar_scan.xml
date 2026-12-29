@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ar_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="#10181E" android:fitsSystemWindows="true">
+    <FrameLayout android:id="@+id/ar_camera" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1">
+        <androidx.camera.view.PreviewView android:id="@+id/ar_preview"
+            android:layout_width="match_parent" android:layout_height="match_parent"/>
+        <org.petero.droidfish.activities.ArMoveOverlay android:id="@+id/ar_overlay"
+            android:layout_width="match_parent" android:layout_height="match_parent"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:background="#D910181E">
+            <TextView android:id="@+id/ar_status" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textColor="#FFFFFF"
+                android:minHeight="48dp" android:gravity="center" android:padding="8dp"
+                android:textSize="16sp" android:text="@string/ar_align"/>
+            <TextView android:id="@+id/ar_orientation" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:gravity="center"
+                android:paddingBottom="8dp" android:textColor="#D2DFE7"
+                android:textSize="14sp" android:visibility="gone"/>
+        </LinearLayout>
+    </FrameLayout>
+    <ScrollView android:id="@+id/ar_controls" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingLeft="12dp" android:paddingRight="12dp" android:gravity="center">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center" android:orientation="horizontal">
+                <Button android:id="@+id/ar_back" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/ar_close"/>
+                <ToggleButton android:id="@+id/ar_turn" style="@style/ArToggle" android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:minHeight="48dp" android:checked="true"
+                    android:textOn="@string/ar_white" android:textOff="@string/ar_black"/>
+                <ToggleButton android:id="@+id/ar_flip" style="@style/ArToggle" android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:minHeight="48dp"
+                    android:textOn="@string/ar_reversed" android:textOff="@string/ar_auto"/>
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/ar_wc"
+                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                    android:minHeight="48dp" android:textColor="#FFFFFF" android:text="@string/ar_wc"/>
+                <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/ar_bc"
+                    android:layout_marginStart="20dp"
+                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                    android:minHeight="48dp" android:textColor="#FFFFFF" android:text="@string/ar_bc"/>
+            </LinearLayout>
+            <TextView android:id="@+id/ar_warning" android:layout_width="match_parent"
+                android:minLines="2"
+                android:layout_height="wrap_content" android:text="@string/ar_orientation_hint"
+                android:gravity="center" android:textColor="#D2DFE7"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

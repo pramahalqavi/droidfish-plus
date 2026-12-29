@@ -66,6 +66,18 @@ public class DroidChessController {
 
     private SearchListener listener;
     private boolean guiPaused = false;
+    private boolean arScanActive;
+
+    /** Suspend background analysis, never an engine playing a game. */
+    public synchronized void setArScanActive(boolean active) {
+        if (arScanActive == active)
+            return;
+        arScanActive = active;
+        if (game != null && gameMode.analysisMode()) {
+            searchId++;
+            updateComputeThreads();
+        }
+    }
 
     /** Partial move that needs promotion choice to be completed. */
     private Move promoteMove;
@@ -1048,6 +1060,10 @@ public class DroidChessController {
     /** Start/stop computer thinking/analysis as appropriate. */
     private void updateComputeThreads() {
         boolean alive = game.tree.getGameState() == GameState.ALIVE;
+        if (arScanActive && gameMode.analysisMode()) {
+            computerPlayer.stopSearch();
+            return;
+        }
         boolean analysis = gameMode.analysisMode() && alive;
         boolean computersTurn = !humansTurn() && alive;
         boolean ponder = gui.ponderMode() && !analysis && !computersTurn && (ponderMove != null) && alive;
