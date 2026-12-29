@@ -8,9 +8,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
@@ -33,18 +30,33 @@ import org.petero.droidfish.gamelogic.TextIO;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.LinkedHashMap;
 
 public final class ArScanActivity extends AppCompatActivity implements ArCamera.Listener {
     private final ArScanSession state = new ArScanSession();
     private PreviewView preview;
     private ArMoveOverlay overlay;
     private TextView status;
+    private View resultsPanel;
+    private TextView[] rankedMoves;
+    private boolean unsupportedCastle;
     private TextView orientation;
     private TextView warning;
     private CompoundButton turn, rotate, wc, bc;
     private ArCamera camera;
     private ArEngineSession engine;
     private Position analyzedPosition;
+    private final LinkedHashMap<String, Analysis> recent = new LinkedHashMap<>();
+
+    private static final class Analysis {
+        final List<Move> moves;
+        final List<String> scores;
+
+        Analysis(List<Move> moves, List<String> scores) {
+            this.moves = moves;
+            this.scores = scores;
+        }
+    }
     private ArBoardGeometry geometry;
     private boolean resumed, requested;
     private final Runnable timeout = this::lost;
@@ -60,6 +72,10 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
             LinearLayout root = findViewById(R.id.ar_root);
             root.setOrientation(LinearLayout.HORIZONTAL);
+            View header = findViewById(R.id.ar_header);
+            root.removeView(header);
+            LinearLayout panel = findViewById(R.id.ar_panel);
+            panel.addView(header, 0);
             findViewById(R.id.ar_camera).setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
             int width = Math.min(getResources().getDisplayMetrics().widthPixels / 2,
                     Math.round(350 * getResources().getDisplayMetrics().density));
@@ -69,6 +85,8 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
         preview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         overlay = findViewById(R.id.ar_overlay);
         status = findViewById(R.id.ar_status);
+        resultsPanel = findViewById(R.id.ar_results);
+        rankedMoves = new TextView[]{findViewById(R.id.ar_first), findViewById(R.id.ar_second)};
         orientation = findViewById(R.id.ar_orientation);
         warning = findViewById(R.id.ar_warning);
         turn = findViewById(R.id.ar_turn);
@@ -79,6 +97,7 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
         for (CompoundButton control : new CompoundButton[]{turn, rotate, wc, bc})
             control.setOnCheckedChangeListener((v, checked) -> {
                 if (state.stable()) analyze();
+                else updateHint();
             });
         preview.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) {
@@ -114,6 +133,10 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
         message(R.string.ar_align, null);
         camera = new ArCamera(this, preview, this);
         camera.start();
+        if (engine == null) {
+            engine = new ArEngineSession(this::results);
+            engine.warmUp();
+        }
     }
 
     private void permissionDenied() {
@@ -125,9 +148,20 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
     }
 
     private void message(int text, View.OnClickListener retry) {
+        resultsPanel.setVisibility(View.GONE);
+        status.setVisibility(View.VISIBLE);
+        status.setTextColor(retry == null ? 0xffe6f1f4 : ArMoveOverlay.SECOND);
         status.setText(text);
         status.setOnClickListener(retry);
         status.setClickable(retry != null);
+        updateHint();
+    }
+
+    private void updateHint() {
+        warning.setTextColor(unsupportedCastle ? ArMoveOverlay.SECOND : 0xffb9ced6);
+        if (unsupportedCastle) warning.setText(R.string.ar_no_rights);
+        else if (resultsPanel.getVisibility() == View.VISIBLE) warning.setText(R.string.ar_eval_hint);
+        else warning.setText(rotate.isChecked() ? R.string.ar_restore_hint : R.string.ar_orientation_hint);
     }
 
     @Override public void unavailable() {
@@ -163,20 +197,31 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
 
     private void clear() {
         overlay.show(Collections.emptyList());
-        warning.setText(R.string.ar_orientation_hint);
+        unsupportedCastle = false;
         if (engine != null) engine.cancel();
     }
 
-    @Override public void frame(ScannerInference.Result result, ArBoardGeometry board, long elapsedMs) {
+    @Override public void tracked(ArBoardGeometry board) {
+        if (!state.stable()) return;
+        state.tracked(SystemClock.elapsedRealtime());
+        geometry = board;
+        overlay.track(board, state.flipped(rotate.isChecked()));
+        status.removeCallbacks(timeout);
+        status.postDelayed(timeout, ArScanSession.GAP_MS);
+    }
+
+    @Override public boolean frame(ScannerInference.Result result, ArBoardGeometry board, long elapsedMs) {
         if (board == null) {
-            lost();
-            return;
+            if (state.lostBoard()) lost();
+            return false;
         }
+        if (!state.frame(result.fen.split(" ", 2)[0], result.flipped,
+                SystemClock.elapsedRealtime(), elapsedMs))
+            return false;
         status.removeCallbacks(timeout);
         status.postDelayed(timeout, ArScanSession.timeoutMs(elapsedMs));
         geometry = board;
         overlay.track(board, result.flipped ^ rotate.isChecked());
-        state.frame(result.fen.split(" ", 2)[0], result.flipped, SystemClock.elapsedRealtime(), elapsedMs);
         if (!state.stable()) {
             orientation.setVisibility(View.GONE);
             clear();
@@ -184,6 +229,7 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
         } else {
             analyze();
         }
+        return state.hasPosition();
     }
 
     private void analyze() {
@@ -201,13 +247,19 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
             message(R.string.ar_invalid, null);
             return;
         }
-        int id = state.start(TextIO.toFEN(pos));
+        String fen = TextIO.toFEN(pos);
+        int id = state.start(fen);
         if (id >= 0) clear();
-        boolean unsupported = (wc.isChecked() && !pos.a1Castle() && !pos.h1Castle())
+        unsupportedCastle = (wc.isChecked() && !pos.a1Castle() && !pos.h1Castle())
                 || (bc.isChecked() && !pos.a8Castle() && !pos.h8Castle());
-        warning.setText(unsupported ? R.string.ar_no_rights : R.string.ar_orientation_hint);
+        updateHint();
         if (id < 0) return;
         analyzedPosition = pos;
+        Analysis cached = recent.get(fen);
+        if (cached != null) {
+            display(cached.moves, cached.scores);
+            return;
+        }
         List<Move> legal = MoveGen.instance.legalMoves(pos);
         if (legal.isEmpty()) {
             message(MoveGen.inCheck(pos) ? R.string.ar_mate : R.string.ar_stalemate, null);
@@ -232,22 +284,27 @@ public final class ArScanActivity extends AppCompatActivity implements ArCamera.
                     state.invalidate();
                     analyze();
                 });
-            } else display(moves, evaluations);
+            } else {
+                if (done && moves.size() == 2) {
+                    if (recent.size() >= 8) recent.remove(recent.keySet().iterator().next());
+                    recent.put(TextIO.toFEN(analyzedPosition), new Analysis(moves, evaluations));
+                }
+                display(moves, evaluations);
+            }
         });
     }
 
     private void display(List<Move> moves, List<String> evaluations) {
         overlay.show(moves);
-        SpannableStringBuilder text = new SpannableStringBuilder();
+        status.setVisibility(View.GONE);
+        resultsPanel.setVisibility(View.VISIBLE);
+        rankedMoves[1].setVisibility(moves.size() == 2 ? View.VISIBLE : View.GONE);
         for (int i = 0; i < moves.size(); ++i) {
-            if (i > 0) text.append("      ");
-            int start = text.length();
-            text.append(i == 0 ? "① " : "② ")
-                    .append(ArEngineSession.notation(analyzedPosition, moves.get(i)))
-                    .append("  ").append(evaluations.get(i));
-            text.setSpan(new ForegroundColorSpan(i == 0 ? ArMoveOverlay.FIRST : ArMoveOverlay.SECOND),
-                    start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            String san = ArEngineSession.notation(analyzedPosition, moves.get(i));
+            String score = evaluations.get(i);
+            rankedMoves[i].setText((i == 0 ? "① " : "② ") + san + "  " + score);
+            rankedMoves[i].setContentDescription(getString(R.string.ar_move_description, i + 1, san, score));
         }
-        status.setText(text);
+        updateHint();
     }
 }

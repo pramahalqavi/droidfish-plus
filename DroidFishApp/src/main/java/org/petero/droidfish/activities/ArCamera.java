@@ -1,7 +1,6 @@
 package org.petero.droidfish.activities;
 
 import android.graphics.Bitmap;
-import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.util.Log;
@@ -24,7 +23,8 @@ import java.util.concurrent.Executors;
 /** One binding per preview layout. Only the inference thread touches the model. */
 final class ArCamera implements AutoCloseable {
     interface Listener {
-        void frame(ScannerInference.Result result, ArBoardGeometry board, long elapsedMs);
+        void tracked(ArBoardGeometry board);
+        boolean frame(ScannerInference.Result result, ArBoardGeometry board, long elapsedMs);
         void unavailable();
     }
 
@@ -38,6 +38,9 @@ final class ArCamera implements AutoCloseable {
     private ScannerInference model;
     private volatile boolean closed;
     private long nextFrame;
+    private final ArFrameTracker tracker = new ArFrameTracker();
+    private ScannerInference.Result previous;
+    private volatile boolean tracking;
 
     ArCamera(AppCompatActivity owner, PreviewView view, Listener listener) {
         this.owner = owner;
@@ -46,6 +49,9 @@ final class ArCamera implements AutoCloseable {
     }
 
     void start() {
+        worker.execute(() -> {
+            if (!closed) model = new ScannerInference(owner.getApplicationContext(), true);
+        });
         com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider> future =
                 ProcessCameraProvider.getInstance(owner);
         future.addListener(() -> {
@@ -61,7 +67,7 @@ final class ArCamera implements AutoCloseable {
                 preview = new Preview.Builder().setTargetRotation(rotation).build();
                 preview.setSurfaceProvider(view.getSurfaceProvider());
                 analysis = new ImageAnalysis.Builder().setTargetRotation(rotation)
-                        .setTargetResolution(new Size(1280, 960))
+                        .setTargetResolution(new Size(960, 720))
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build();
                 analysis.setAnalyzer(worker, this::analyze);
                 UseCaseGroup group = new UseCaseGroup.Builder().setViewPort(viewport)
@@ -74,29 +80,46 @@ final class ArCamera implements AutoCloseable {
         }, ContextCompat.getMainExecutor(owner));
     }
 
-    static Bitmap uprightCrop(Bitmap raw, Rect crop, int rotationDegrees) {
-        Matrix rotate = new Matrix();
-        rotate.setRotate(rotationDegrees);
-        return Bitmap.createBitmap(raw, crop.left, crop.top, crop.width(), crop.height(), rotate, false);
-    }
-
     private void analyze(ImageProxy image) {
         try {
             long now = SystemClock.elapsedRealtime();
             if (closed || now < nextFrame) return;
-            nextFrame = now + 250;
-            if (model == null) model = new ScannerInference(owner.getApplicationContext());
+            nextFrame = now + 125;
             Rect crop = image.getCropRect();
+            int rotation = image.getImageInfo().getRotationDegrees();
+            ImageProxy.PlaneProxy y = image.getPlanes()[0];
+            ArFrameTracker.Plane plane = new ArFrameTracker.Plane(y.getBuffer().duplicate(),
+                    y.getRowStride(), y.getPixelStride(), crop.left, crop.top,
+                    crop.width(), crop.height(), rotation);
+            int width = plane.width, height = plane.height;
+            ArBoardGeometry match = tracking ? tracker.track(plane, now) : null;
+            if (match != null) {
+                owner.runOnUiThread(() -> {
+                    if (!closed) listener.tracked(match.inPreview(width, height,
+                            view.getWidth(), view.getHeight()));
+                });
+                return;
+            }
+            tracking = false;
+            // Motion requests a fresh scan. It does not prove the position changed.
+            nextFrame = now + 250;
             Bitmap raw = image.toBitmap();
-            Bitmap upright = uprightCrop(raw, crop, image.getImageInfo().getRotationDegrees());
-            if (raw != upright) raw.recycle();
-            int width = upright.getWidth(), height = upright.getHeight();
+            long converted = SystemClock.elapsedRealtime();
             ScannerInference.Result result;
             try {
-                result = model.scanBoard(upright, true);
+                result = model.scanBoard(raw, true, crop, rotation);
             } finally {
-                upright.recycle();
+                raw.recycle();
             }
+            long finished = SystemClock.elapsedRealtime();
+            if (Log.isLoggable("ArCamera", Log.DEBUG))
+                Log.d("ArCamera", "convert/scan ms=" + (converted - now) + "/" + (finished - converted));
+            // Never let a cached frame count as a second recognition.
+            boolean repeated = previous != null && previous.flipped == result.flipped
+                    && previous.fen.equals(result.fen)
+                    && result.bounds != null && result.bounds.fits(width, height);
+            previous = result;
+            if (repeated) tracker.remember(plane, result.bounds, finished);
             owner.runOnUiThread(() -> {
                 if (closed) return;
                 ArBoardGeometry b = result.bounds;
@@ -104,8 +127,9 @@ final class ArCamera implements AutoCloseable {
                     listener.frame(result, null, 0);
                     return;
                 }
-                listener.frame(result, b.inPreview(width, height, view.getWidth(), view.getHeight()),
+                boolean valid = listener.frame(result, b.inPreview(width, height, view.getWidth(), view.getHeight()),
                         SystemClock.elapsedRealtime() - now);
+                tracking = repeated && valid;
             });
         } catch (RuntimeException e) {
             Log.e("ArCamera", "Frame failed", e);

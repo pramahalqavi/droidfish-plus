@@ -10,6 +10,9 @@ import android.graphics.Rect;
 import android.util.Log;
 
 import org.tensorflow.lite.Interpreter;
+import org.tensorflow.lite.gpu.CompatibilityList;
+import org.tensorflow.lite.gpu.GpuDelegate;
+import android.os.SystemClock;
 
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -24,13 +27,15 @@ import java.util.List;
 public class ScannerInference implements AutoCloseable {
     @Override
     public void close() {
-        if (tflite != null) {
-            tflite.close();
-            tflite = null;
-        }
+        if (tflite != null) tflite.close();
+        tflite = null;
+        if (gpu != null) gpu.close();
+        gpu = null;
     }
     private static final String TAG = "ScannerInference";
     private Interpreter tflite;
+    private GpuDelegate gpu;
+    private MappedByteBuffer model;
     private static final int INPUT_SIZE = 640;
     // One interpreter per worker. Reuse its large frame buffers during live analysis.
     private final ByteBuffer byteBuffer = ByteBuffer.allocateDirect(12 * INPUT_SIZE * INPUT_SIZE)
@@ -60,15 +65,36 @@ public class ScannerInference implements AutoCloseable {
     };
 
     public ScannerInference(Context context) {
+        this(context, false);
+    }
+
+    ScannerInference(Context context, boolean preferGpu) {
+        long start = SystemClock.elapsedRealtime();
         try {
-            MappedByteBuffer tfliteModel = loadModelFile(context, "yolo_chess.tflite");
-            Interpreter.Options options = new Interpreter.Options();
-            options.setNumThreads(4);
-            tflite = new Interpreter(tfliteModel, options);
-            Log.d(TAG, "LiteRT/TFLite model loaded successfully");
+            model = loadModelFile(context, "yolo_chess.tflite");
+            if (preferGpu) {
+                try (CompatibilityList devices = new CompatibilityList()) {
+                    if (devices.isDelegateSupportedOnThisDevice()) {
+                        gpu = new GpuDelegate(devices.getBestOptionsForThisDevice());
+                        tflite = new Interpreter(model, new Interpreter.Options().addDelegate(gpu));
+                    }
+                } catch (RuntimeException | LinkageError e) {
+                    Log.w(TAG, "GPU initialization failed, using CPU", e);
+                    close();
+                }
+            }
+            if (tflite == null) openCpu();
+            Log.d(TAG, backend() + " setup ms=" + (SystemClock.elapsedRealtime() - start));
         } catch (Exception e) {
             Log.e(TAG, "Error loading model: " + e.getMessage(), e);
         }
+    }
+
+    String backend() { return gpu == null ? "CPU" : "GPU"; }
+
+    private void openCpu() {
+        model.rewind();
+        tflite = new Interpreter(model, new Interpreter.Options().setNumThreads(4));
     }
 
     private static MappedByteBuffer loadModelFile(Context context, String modelPath) throws IOException {
@@ -81,7 +107,7 @@ public class ScannerInference implements AutoCloseable {
         }
     }
 
-    private static class LetterboxInfo {
+    static class LetterboxInfo {
         Bitmap bitmap;
         int padX;
         int padY;
@@ -89,20 +115,25 @@ public class ScannerInference implements AutoCloseable {
         int scaledH;
     }
 
-    private LetterboxInfo letterbox(Bitmap src, int targetSize) {
+    static LetterboxInfo drawInput(Bitmap inputImage, Bitmap src, Rect crop, int rotation,
+                                   int width, int height) {
         LetterboxInfo info = new LetterboxInfo();
         info.bitmap = inputImage;
         Canvas canvas = new Canvas(info.bitmap);
         canvas.drawColor(Color.BLACK);
 
-        float scale = Math.min((float) targetSize / src.getWidth(), (float) targetSize / src.getHeight());
-        info.scaledW = Math.round(src.getWidth() * scale);
-        info.scaledH = Math.round(src.getHeight() * scale);
-        info.padX = (targetSize - info.scaledW) / 2;
-        info.padY = (targetSize - info.scaledH) / 2;
-
-        Rect destRect = new Rect(info.padX, info.padY, info.padX + info.scaledW, info.padY + info.scaledH);
-        canvas.drawBitmap(src, null, destRect, new Paint(Paint.FILTER_BITMAP_FLAG));
+        float scale = (float) INPUT_SIZE / Math.max(width, height);
+        info.scaledW = Math.round(width * scale);
+        info.scaledH = Math.round(height * scale);
+        info.padX = (INPUT_SIZE - info.scaledW) / 2;
+        info.padY = (INPUT_SIZE - info.scaledH) / 2;
+        // Combine crop, camera rotation and resize in one draw into the model buffer.
+        canvas.translate(info.padX + info.scaledW / 2f, info.padY + info.scaledH / 2f);
+        canvas.scale((float) info.scaledW / width, (float) info.scaledH / height);
+        canvas.rotate(rotation);
+        canvas.translate(-crop.width() / 2f, -crop.height() / 2f);
+        canvas.drawBitmap(src, crop, new Rect(0, 0, crop.width(), crop.height()),
+                new Paint(Paint.FILTER_BITMAP_FLAG));
         return info;
     }
 
@@ -125,21 +156,34 @@ public class ScannerInference implements AutoCloseable {
     }
 
     Result scanBoard(Bitmap bitmap, boolean live) {
+        return scanBoard(bitmap, live, new Rect(0, 0, bitmap.getWidth(), bitmap.getHeight()), 0);
+    }
+
+    Result scanBoard(Bitmap bitmap, boolean live, Rect crop, int rotation) {
+        int width = rotation % 180 == 0 ? crop.width() : crop.height();
+        int height = rotation % 180 == 0 ? crop.height() : crop.width();
+        long start = SystemClock.elapsedRealtime();
         if (tflite == null) throw new IllegalStateException("Model not loaded");
 
         // 1. Pad and resize maintaining aspect ratio
-        LetterboxInfo lb = letterbox(bitmap, INPUT_SIZE);
+        LetterboxInfo lb = drawInput(inputImage, bitmap, crop, rotation, width, height);
         convertBitmapToByteBuffer(lb.bitmap);
+        long prepared = SystemClock.elapsedRealtime();
 
         // YOLOv8 output tensor shape: [1, 17, 8400]
         // 17 = 4 (bbox: xc, yc, w, h) + 13 classes (0: board, 1..12: chess pieces)
 
         try {
             tflite.run(byteBuffer, outputArr);
-        } catch (Exception e) {
-            Log.e(TAG, "Inference execution failed", e);
-            throw new IllegalStateException("Inference failed " + e.getMessage(), e);
+        } catch (RuntimeException | LinkageError e) {
+            if (gpu == null) throw new IllegalStateException("Inference failed", e);
+            Log.w(TAG, "GPU inference failed, retrying this frame on CPU", e);
+            close();
+            openCpu();
+            byteBuffer.rewind();
+            tflite.run(byteBuffer, outputArr);
         }
+        long inferred = SystemClock.elapsedRealtime();
 
         // 2. Parse YOLO Output
         Detection bestBoard = null;
@@ -197,7 +241,7 @@ public class ScannerInference implements AutoCloseable {
             bw = bestBoard.w;
             bh = bestBoard.h;
             bounds = ArBoardGeometry.fromModel(minX, minY, bw, bh, INPUT_SIZE,
-                    lb.padX, lb.padY, lb.scaledW, lb.scaledH, bitmap.getWidth(), bitmap.getHeight());
+                    lb.padX, lb.padY, lb.scaledW, lb.scaledH, width, height);
         } else {
             minX = (float) lb.padX / INPUT_SIZE;
             minY = (float) lb.padY / INPUT_SIZE;
@@ -207,12 +251,12 @@ public class ScannerInference implements AutoCloseable {
 
         // In live mode a missed board box need not discard good piece detections.
         // Use the same square shown on the preview, never the entire portrait frame.
-        if (live && (bounds == null || !bounds.fits(bitmap.getWidth(), bitmap.getHeight()))) {
-            bounds = ArBoardGeometry.guide(bitmap.getWidth(), bitmap.getHeight());
-            minX = (lb.padX + bounds.left * lb.scaledW / bitmap.getWidth()) / INPUT_SIZE;
-            minY = (lb.padY + bounds.top * lb.scaledH / bitmap.getHeight()) / INPUT_SIZE;
-            bw = bounds.width * lb.scaledW / bitmap.getWidth() / INPUT_SIZE;
-            bh = bounds.height * lb.scaledH / bitmap.getHeight() / INPUT_SIZE;
+        if (live && (bounds == null || !bounds.fits(width, height))) {
+            bounds = ArBoardGeometry.guide(width, height);
+            minX = (lb.padX + bounds.left * lb.scaledW / width) / INPUT_SIZE;
+            minY = (lb.padY + bounds.top * lb.scaledH / height) / INPUT_SIZE;
+            bw = bounds.width * lb.scaledW / width / INPUT_SIZE;
+            bh = bounds.height * lb.scaledH / height / INPUT_SIZE;
         }
         if (bw <= 0f) bw = 1f;
         if (bh <= 0f) bh = 1f;
@@ -266,6 +310,9 @@ public class ScannerInference implements AutoCloseable {
         }
 
         fen.append(" w - - 0 1");
+        if (live && Log.isLoggable(TAG, Log.DEBUG))
+            Log.d(TAG, backend() + " prepare/infer/decode ms=" + (prepared - start) + "/"
+                    + (inferred - prepared) + "/" + (SystemClock.elapsedRealtime() - inferred));
         return new Result(fen.toString(), orientation.flipped, bounds);
     }
 

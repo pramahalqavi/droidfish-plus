@@ -283,16 +283,22 @@ If you are running on battery power, it is recommended that you change settings 
     <string name="ar_camera_error">Camera or scanner unavailable. Tap to retry.</string>
     <string name="ar_permission">Camera access required. Tap to retry.</string>
     <string name="ar_settings">Enable camera access in Settings. Tap to open.</string>
-    <string name="ar_white">White to move</string>
-    <string name="ar_black">Black to move</string>
+    <string name="ar_title">AR Scan</string>
+    <string name="ar_side">To move</string>
+    <string name="ar_side_white">White</string>
+    <string name="ar_side_black">Black</string>
+    <string name="ar_view">Orientation</string>
+    <string name="ar_move_description">Move %1$d, %2$s, evaluation %3$s from White’s perspective</string>
     <string name="ar_wc">White can castle</string>
     <string name="ar_bc">Black can castle</string>
     <string name="ar_no_rights">Castling requires a king and rook on their home squares</string>
-    <string name="ar_auto">Auto orientation</string>
+    <string name="ar_auto">Auto</string>
     <string name="ar_white_bottom">White at bottom</string>
     <string name="ar_black_bottom">Black at bottom</string>
     <string name="ar_reversed">Reversed 180°</string>
-    <string name="ar_orientation_hint">Tap the orientation button if the sides are reversed.</string>
+    <string name="ar_orientation_hint">Tap Auto to reverse the detected board.</string>
+    <string name="ar_restore_hint">Tap Reversed 180° to resume automatic detection.</string>
+    <string name="ar_eval_hint">Positive scores favor White. Negative scores favor Black.</string>
     <string name="ar_close">Back</string>
 
     <string name="option_settings">Settings</string>

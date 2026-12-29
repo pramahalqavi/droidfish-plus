@@ -42,10 +42,29 @@ public final class ArMoveOverlay extends View {
     @Override protected void onDraw(Canvas canvas) {
         ArBoardGeometry outline = board != null ? board : ArBoardGeometry.guide(getWidth(), getHeight());
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
-        paint.setColor(board == null ? 0xc0ffffff : 0xb044f2ce);
-        canvas.drawRect(outline.left, outline.top, outline.left + outline.width,
-                outline.top + outline.height, paint);
+        float density = getResources().getDisplayMetrics().density;
+        float right = outline.left + outline.width, bottom = outline.top + outline.height;
+        if (board == null) {
+            paint.setColor(0x65000000);
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawRect(0, 0, getWidth(), outline.top, paint);
+            canvas.drawRect(0, bottom, getWidth(), getHeight(), paint);
+            canvas.drawRect(0, outline.top, outline.left, bottom, paint);
+            canvas.drawRect(right, outline.top, getWidth(), bottom, paint);
+            paint.setStyle(Paint.Style.STROKE);
+        }
+        paint.setStrokeWidth(density);
+        paint.setColor(board == null ? 0x99ffffff : 0x8044f2ce);
+        canvas.drawRect(outline.left, outline.top, right, bottom, paint);
+        paint.setStrokeWidth(3 * density);
+        paint.setColor(board == null ? Color.WHITE : FIRST);
+        float arm = Math.min(22 * density, outline.width / 12);
+        for (int i = 0; i < 4; i++) {
+            float x = i % 2 == 0 ? outline.left : right;
+            float y = i < 2 ? outline.top : bottom;
+            canvas.drawLine(x, y, x + (i % 2 == 0 ? arm : -arm), y, paint);
+            canvas.drawLine(x, y, x, y + (i < 2 ? arm : -arm), paint);
+        }
         paint.setStyle(Paint.Style.FILL);
         if (board == null || moves.isEmpty())
             return;

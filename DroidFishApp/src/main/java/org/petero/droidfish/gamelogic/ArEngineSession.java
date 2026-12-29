@@ -35,6 +35,27 @@ public final class ArEngineSession implements SearchListener, AutoCloseable {
             worker.execute(task);
     }
 
+    private void ensurePlayer() {
+        if (player != null) return;
+        player = new DroidComputerPlayer(this);
+        EngineOptions options = new EngineOptions();
+        options.hashMB = 16;
+        options.rootProbe = false;
+        player.setEngineOptions(options);
+    }
+
+    public void warmUp() {
+        post(() -> {
+            try {
+                ensurePlayer();
+                player.queueStartEngine(-1, "stockfish");
+            } catch (RuntimeException e) {
+                if (player != null) player.shutdownEngine();
+                player = null;
+            }
+        });
+    }
+
     public void search(int id, Position position, List<Move> moves) {
         post(() -> {
             active = id;
@@ -43,13 +64,7 @@ public final class ArEngineSession implements SearchListener, AutoCloseable {
             evaluations = new ArrayList<>();
             started = false;
             try {
-                if (player == null) {
-                    player = new DroidComputerPlayer(this);
-                    EngineOptions options = new EngineOptions();
-                    options.hashMB = 16;
-                    options.rootProbe = false;
-                    player.setEngineOptions(options);
-                }
+                ensurePlayer();
                 player.queueAnalyzeRequest(DroidComputerPlayer.SearchRequest.analyzeRequest(
                         id, new Position(position), new ArrayList<>(), new Position(position),
                         false, "stockfish", 2));

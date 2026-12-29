@@ -4,6 +4,32 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ArScanSessionTest {
+    @Test public void transientChangesKeepAnalysisUntilConfirmed() {
+        ArScanSession state = new ArScanSession();
+        state.frame("A", false, 0, 100);
+        state.frame("A", false, 250, 100);
+        int id = state.start("A w");
+        for (int i = 1; i <= 6; i++) {
+            assertFalse(state.frame("B", false, i * 500, 100));
+            assertTrue(state.frame("A", false, i * 500 + 250, 100));
+            assertTrue(state.stable());
+            assertTrue(state.current(id));
+        }
+        assertFalse(state.frame("A", true, 3500, 100));
+        assertFalse(state.flipped(false));
+        assertFalse(state.lostBoard());
+        assertTrue(state.current(id));
+        assertFalse(state.frame("B", true, 3750, 100));
+        assertTrue(state.frame("B", true, 4000, 100));
+        assertTrue(state.stable());
+        assertTrue(state.flipped(false));
+        assertEquals("B", state.placement(false));
+        assertFalse(state.current(id));
+        state.start("B w");
+        assertFalse(state.lostBoard());
+        assertTrue(state.lostBoard());
+    }
+
     @Test public void slowInferenceCanReachEngine() {
         ArScanSession state = new ArScanSession();
         state.frame("8/K7", false, 9000, 8900);

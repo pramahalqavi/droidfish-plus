@@ -27,16 +27,20 @@ public class ArDeviceTest {
     @Test public void cropPrecedesCameraRotation() {
         Bitmap raw = Bitmap.createBitmap(8, 6, Bitmap.Config.ARGB_8888);
         Rect crop = new Rect(2, 1, 6, 4);
-        raw.setPixel(2, 1, 0xffff0000);
-        raw.setPixel(5, 3, 0xff00ff00);
-        Bitmap right = ArCamera.uprightCrop(raw, crop, 90);
-        Bitmap left = ArCamera.uprightCrop(raw, crop, 270);
-        assertEquals(3, right.getWidth());
-        assertEquals(4, right.getHeight());
-        assertEquals(0xffff0000, right.getPixel(2, 0));
-        assertEquals(0xff00ff00, right.getPixel(0, 3));
-        assertEquals(0xffff0000, left.getPixel(0, 3));
-        assertEquals(0xff00ff00, left.getPixel(2, 0));
+        // Use uniform patches so bilinear filtering cannot dilute a single test pixel.
+        Canvas markers = new Canvas(raw);
+        Paint color = new Paint();
+        color.setColor(0xffff0000);
+        markers.drawRect(1, 0, 4, 3, color);
+        color.setColor(0xff00ff00);
+        markers.drawRect(4, 2, 7, 5, color);
+        Bitmap input = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888);
+        ScannerInference.drawInput(input, raw, crop, 90, 3, 4);
+        assertEquals(0xffff0000, input.getPixel(480, 80));
+        assertEquals(0xff00ff00, input.getPixel(160, 560));
+        ScannerInference.drawInput(input, raw, crop, 270, 3, 4);
+        assertEquals(0xffff0000, input.getPixel(160, 560));
+        assertEquals(0xff00ff00, input.getPixel(480, 80));
     }
 
     @Test public void controlsAndRankedOverlay() {
@@ -45,7 +49,7 @@ public class ArDeviceTest {
             View root = LayoutInflater.from(context).inflate(R.layout.ar_scan, null);
             CompoundButton turn = root.findViewById(R.id.ar_turn);
             android.widget.ToggleButton flip = root.findViewById(R.id.ar_flip);
-            assertEquals(0xff092822, ((android.widget.ToggleButton) turn).getCurrentTextColor());
+            assertEquals(0xff092822, turn.getCurrentTextColor());
             assertEquals(0xffffffff, flip.getCurrentTextColor());
             flip.toggle();
             assertEquals(0xff092822, flip.getCurrentTextColor());
@@ -54,12 +58,40 @@ public class ArDeviceTest {
             assertTrue(turn.isChecked());
             assertFalse(white.isChecked());
             assertFalse(black.isChecked());
-            turn.toggle();
+            CompoundButton blackTurn = root.findViewById(R.id.ar_turn_black);
+            blackTurn.performClick();
+            assertTrue(blackTurn.isChecked());
+            assertEquals(0xff092822, blackTurn.getCurrentTextColor());
             black.toggle();
             assertFalse(turn.isChecked());
             assertTrue(black.isChecked());
             assertFalse(white.isChecked());
             ArMoveOverlay overlay = root.findViewById(R.id.ar_overlay);
+            int w = context.getResources().getDisplayMetrics().widthPixels;
+            int h = context.getResources().getDisplayMetrics().heightPixels;
+            root.findViewById(R.id.ar_status).setVisibility(View.GONE);
+            root.findViewById(R.id.ar_results).setVisibility(View.VISIBLE);
+            android.widget.TextView first = root.findViewById(R.id.ar_first);
+            android.widget.TextView second = root.findViewById(R.id.ar_second);
+            first.setText("① Nf3  +0.42");
+            second.setText("② O-O-O  +0.31");
+            android.widget.TextView orientation = root.findViewById(R.id.ar_orientation);
+            orientation.setText(R.string.ar_black_bottom);
+            orientation.setVisibility(View.VISIBLE);
+            root.measure(View.MeasureSpec.makeMeasureSpec(Math.min(w,h), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(Math.max(w,h), View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, Math.min(w,h), Math.max(w,h));
+            assertTrue(overlay.getHeight() > 0);
+            assertEquals(1, first.getLineCount());
+            assertEquals(1, second.getLineCount());
+            if ("yes".equals(InstrumentationRegistry.getArguments().getString("renderAr"))) {
+                Bitmap preview = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+                root.draw(new Canvas(preview));
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(
+                        new java.io.File(context.getCacheDir(), "ar-layout.png"))) {
+                    preview.compress(Bitmap.CompressFormat.PNG, 100, out);
+                } catch (java.io.IOException e) { throw new AssertionError(e); }
+            }
             overlay.layout(0, 0, 800, 800);
             overlay.track(new ArBoardGeometry(0, 0, 800, 800), false);
             overlay.show(java.util.Arrays.asList(new Move(12, 28, 0), new Move(11, 27, 0)));
@@ -71,8 +103,15 @@ public class ArDeviceTest {
     }
 
     @Test public void renderedBoardInBothPerspectives() throws Exception {
+        benchmark(false);
+        benchmark(true);
+    }
+
+    private void benchmark(boolean preferGpu) throws Exception {
         Position start = TextIO.readFEN(TextIO.startPosFEN);
-        try (ScannerInference scanner = new ScannerInference(DroidFishApp.getContext())) {
+        long startMs = android.os.SystemClock.elapsedRealtime();
+        try (ScannerInference scanner = new ScannerInference(DroidFishApp.getContext(), preferGpu)) {
+            long setupMs = android.os.SystemClock.elapsedRealtime() - startMs;
             Bitmap image = Bitmap.createBitmap(800, 960, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(image);
             Paint paint = new Paint();
@@ -87,7 +126,11 @@ public class ArDeviceTest {
                     if (piece != 0)
                         canvas.drawBitmap(PieceSet.instance().getPieceBitmap(piece, 80), left, top, null);
                 }
+                long before = android.os.SystemClock.elapsedRealtime();
                 ScannerInference.Result result = scanner.scanBoard(image, true);
+                android.util.Log.i("ArBenchmark", scanner.backend() + " preferGpu=" + preferGpu
+                        + " setupMs=" + setupMs + " flipped=" + flipped + " scanMs="
+                        + (android.os.SystemClock.elapsedRealtime() - before));
                 assertNotNull(result.fen, result.bounds);
                 assertTrue(result.bounds.fits(800, 960));
                 assertEquals(80, result.bounds.left, 20);
@@ -104,6 +147,7 @@ public class ArDeviceTest {
             assertEquals(moves.size(), scores.size());
             if (done) finalResults.offer(moves);
         })) {
+            engine.warmUp();
             Position pos = TextIO.readFEN(TextIO.startPosFEN);
             for (int id = 1; id <= 2; id++) {
                 List<Move> legal = MoveGen.instance.legalMoves(pos);
