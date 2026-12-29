@@ -93,8 +93,18 @@ public class ScannerInference {
         return info;
     }
 
-    public String scanBoard(Bitmap bitmap) {
-        if (tflite == null) return "ERROR: Model not loaded";
+    static final class Result {
+        final String fen;
+        final boolean flipped;
+
+        Result(String fen, boolean flipped) {
+            this.fen = fen;
+            this.flipped = flipped;
+        }
+    }
+
+    Result scanBoard(Bitmap bitmap) {
+        if (tflite == null) throw new IllegalStateException("Model not loaded");
 
         // 1. Pad and resize maintaining aspect ratio
         LetterboxInfo lb = letterbox(bitmap, INPUT_SIZE);
@@ -108,7 +118,7 @@ public class ScannerInference {
             tflite.run(byteBuffer, outputArr);
         } catch (Exception e) {
             Log.e(TAG, "Inference execution failed", e);
-            return "ERROR: Inference failed " + e.getMessage();
+            throw new IllegalStateException("Inference failed " + e.getMessage(), e);
         }
 
         // 2. Parse YOLO Output
@@ -203,6 +213,9 @@ public class ScannerInference {
             }
         }
 
+        ScanOrientation orientation = ScanOrientation.normalize(board, confGrid);
+        board = orientation.board;
+
         // 5. Generate FEN
         StringBuilder fen = new StringBuilder();
         for (int r = 0; r < 8; r++) {
@@ -227,7 +240,7 @@ public class ScannerInference {
         fen.append(" w - - 0 1");
         String resultFen = fen.toString();
         Log.d(TAG, "Generated FEN: " + resultFen);
-        return resultFen;
+        return new Result(resultFen, orientation.flipped);
     }
 
     private ByteBuffer convertBitmapToByteBuffer(Bitmap bitmap) {

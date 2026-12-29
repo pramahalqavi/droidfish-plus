@@ -153,7 +153,8 @@ public class ScanActivity extends AppCompatActivity {
         return bitmap;
     }
 
-    private class ScanTask extends AsyncTask<Void, Void, String> {
+    private class ScanTask extends AsyncTask<Void, Void, ScannerInference.Result> {
+        private String error;
         private Bitmap bitmap;
         private ProgressDialog dialog;
 
@@ -168,31 +169,33 @@ public class ScanActivity extends AppCompatActivity {
         }
 
         @Override
-        protected String doInBackground(Void... voids) {
+        protected ScannerInference.Result doInBackground(Void... voids) {
             try {
                 ScannerInference inference = new ScannerInference(ScanActivity.this);
                 return inference.scanBoard(bitmap);
             } catch (Exception e) {
                 e.printStackTrace();
-                return "ERROR: " + e.getMessage();
+                error = e.getMessage();
+                return null;
             }
         }
 
         @Override
-        protected void onPostExecute(String result) {
+        protected void onPostExecute(ScannerInference.Result result) {
             if (dialog != null && dialog.isShowing()) {
                 dialog.dismiss();
             }
-            if (result == null || result.startsWith("ERROR")) {
-                Toast.makeText(ScanActivity.this, "Scan failed: " + result, Toast.LENGTH_LONG).show();
+            if (result == null) {
+                Toast.makeText(ScanActivity.this, "Scan failed: " + error, Toast.LENGTH_LONG).show();
                 finish();
-            } else if (result.equals("8/8/8/8/8/8/8/8 w - - 0 1")) {
+            } else if (result.fen.equals("8/8/8/8/8/8/8/8 w - - 0 1")) {
                 Toast.makeText(ScanActivity.this, "No chess pieces detected. Please ensure the board is clearly visible.", Toast.LENGTH_LONG).show();
                 finish();
             } else {
                 Toast.makeText(ScanActivity.this, "Scan successful!", Toast.LENGTH_SHORT).show();
                 Intent intent = new Intent(ScanActivity.this, EditBoard.class);
-                intent.setAction(result);
+                intent.setAction(result.fen);
+                intent.putExtra("boardFlipped", result.flipped);
                 intent.addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT);
                 startActivity(intent);
                 finish();

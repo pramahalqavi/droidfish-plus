@@ -103,7 +103,8 @@ public class EditBoard extends AppCompatActivity {
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(this);
         egtbHints = settings.getBoolean("tbHintsEdit", false);
         autoScrollTitle = settings.getBoolean("autoScrollTitle", true);
-        boardFlipped = settings.getBoolean("boardFlipped", false);
+        boardFlipped = getIntent().getBooleanExtra("boardFlipped",
+                settings.getBoolean("boardFlipped", false));
         DroidFishApp.applyTheme(this);
         initUI();
 
