@@ -1325,6 +1325,10 @@ public class DroidChessController {
         gui.setSelection(sq);
     }
 
+    public synchronized MoveInsightInput insightInput() {
+        return game == null ? null : game.tree.insightInput();
+    }
+
     public final Game getGame() {
         return game;
     }

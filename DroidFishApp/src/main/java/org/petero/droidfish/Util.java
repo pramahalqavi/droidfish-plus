@@ -196,7 +196,7 @@ public final class Util {
     public static void overrideViewAttribs(final View v) {
         if (v == null)
             return;
-        if (v.getId() == R.id.buttons || v.getId() == R.id.move_strip)
+        if (v.getId() == R.id.buttons || v.getId() == R.id.move_strip || v.getId() == R.id.coach)
             return;
         final int bg = ColorTheme.instance().getColor(ColorTheme.GENERAL_BACKGROUND);
         final int fg = ColorTheme.instance().getColor(ColorTheme.FONT_FOREGROUND);

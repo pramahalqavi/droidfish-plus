@@ -685,6 +685,14 @@ public class GameTree {
     }
 
 
+    /** Reconstruct the previous position without moving the variation cursor. */
+    MoveInsightInput insightInput() {
+        Node n = currentNode;
+        if (n == null || n == rootNode || n.move == null || n.ui == null ||
+                n.move.from == n.move.to) return null;
+        return new MoveInsightInput(currentPos, n.move, n.ui);
+    }
+
     /** Go backward in game tree. */
     public final void goBack() {
         if (currentNode.parent != null) {

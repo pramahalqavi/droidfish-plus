@@ -69,6 +69,16 @@ public class ChessBoardPlay extends ChessBoard {
     protected int getSqSizeW(int width) { return (width) / 8; }
     @Override
     protected int getSqSizeH(int height) { return (height) / 8; }
+    private boolean coachExpanded, coachVisible;
+
+    public void setCoachExpanded(boolean expanded, boolean visible) {
+        if (coachExpanded != expanded || coachVisible != visible) {
+            coachExpanded = expanded;
+            coachVisible = visible;
+            requestLayout();
+        }
+    }
+
     // The parent measures the board before notation, move controls and the lower player row.
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
@@ -82,6 +92,10 @@ public class ChessBoardPlay extends ChessBoard {
         float density = getResources().getDisplayMetrics().density;
         float font = getResources().getConfiguration().fontScale;
         int reserve = Math.round(density * (78 + font * (playing ? 96 : 60)));
+        if (coachVisible) {
+            int desired = Math.round(density * (coachExpanded ? 332 : 224));
+            reserve = Math.min(desired, Math.round(available * (coachExpanded ? .53f : .48f)));
+        }
         int height = Math.min(width, Math.max(available / 3, available - reserve));
         setMeasuredDimension(width, height);
     }

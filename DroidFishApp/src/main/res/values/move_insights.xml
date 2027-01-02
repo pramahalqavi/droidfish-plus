@@ -1,0 +1,31 @@
+<resources>
+    <string name="coach_title">Move Insights · %1$s</string>
+    <string name="coach_title_empty">Move Insights</string>
+    <string name="coach_start">Play a move or choose one from the move list.</string>
+    <string name="coach_prev">Prev</string>
+    <string name="coach_next">Next</string>
+    <string name="coach_hide">Hide highlights</string>
+    <string name="coach_show">Show on board</string>
+    <string name="coach_expand">Expand %1$s</string>
+    <string name="coach_collapse">Collapse %1$s</string>
+    <string name="coach_king">king</string>
+    <string name="coach_pawn">pawn</string>
+    <string name="coach_mate">Checkmates the king on %1$s. There is no legal escape.</string>
+    <string name="coach_stalemate">Stalemate. The other side has no legal move and is not in check.</string>
+    <string name="coach_check">Checks the king on %1$s.</string>
+    <string name="coach_castle">Castles the king to %1$s and brings the rook to %2$s.</string>
+    <string name="coach_promotion">Promotes the pawn to a %1$s on %2$s.</string>
+    <string name="coach_capture">Captures the %1$s on %2$s.</string>
+    <string name="coach_ep">Captures the pawn on %1$s en passant and lands on %2$s.</string>
+    <string name="coach_attack">Attacks the %1$s on %2$s.</string>
+    <string name="coach_undefended">Attacks the undefended %1$s on %2$s.</string>
+    <string name="coach_defense">Defends the %1$s on %2$s.</string>
+    <string name="coach_occupy">Takes space in the center on %1$s.</string>
+    <string name="coach_control">Controls %1$s.</string>
+    <string name="coach_two">Controls %1$s and %2$s.</string>
+    <string name="coach_line">Opens a line from %1$s to %2$s for the %3$s.</string>
+    <string name="coach_clear">Clears %1$s for kingside castling.</string>
+    <string name="coach_blocked">Clears %1$s for castling. The %2$s on %3$s still blocks the way.</string>
+    <string name="coach_develop">Develops the %1$s from %2$s to %3$s.</string>
+    <string name="coach_move">Moves the %1$s from %2$s to %3$s.</string>
+</resources>

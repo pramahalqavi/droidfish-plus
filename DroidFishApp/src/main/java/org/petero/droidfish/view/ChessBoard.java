@@ -45,6 +45,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import org.petero.droidfish.gamelogic.MoveClassification;
+import org.petero.droidfish.gamelogic.MoveInsight;
 
 public abstract class ChessBoard extends View {
     public Position pos;
@@ -549,7 +550,10 @@ public abstract class ChessBoard extends View {
             }
         }
         if (!animActive) {
-            drawMoveHints(canvas);
+            if (insight != null && !blindMode && dragSquare == -1 && !userSelectedSquare)
+                drawInsight(canvas);
+            else if (insight == null)
+                drawMoveHints(canvas);
             drawDecorations(canvas);
             drawMoveClassificationBadge(canvas);
         }
@@ -566,6 +570,52 @@ public abstract class ChessBoard extends View {
 
 //      long t1 = System.currentTimeMillis();
 //      System.out.printf("draw: %d\n", t1-t0);
+    }
+
+    private MoveInsight insight;
+    private final Paint coachPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path coachArrow = new Path();
+
+    public final void setInsight(MoveInsight fact) {
+        if (insight == fact) return;
+        insight = fact;
+        invalidate();
+    }
+
+    private void drawInsight(Canvas canvas) {
+        drawTarget(canvas, insight.origin, insight.target);
+        if (insight.second >= 0) drawTarget(canvas, insight.origin, insight.second);
+    }
+
+    private void drawTarget(Canvas canvas, int origin, int target) {
+        XYCoord end = sqToPix(Position.getX(target), Position.getY(target));
+        float half = sqSize * .5f;
+        float x = end.x + half, y = end.y + half;
+        coachArrow.rewind();
+        coachArrow.addCircle(x, y, sqSize * .43f, Path.Direction.CW);
+        if (origin >= 0 && origin != target) {
+            XYCoord start = sqToPix(Position.getX(origin), Position.getY(origin));
+            float dx = end.x - start.x, dy = end.y - start.y;
+            float length = (float)Math.hypot(dx, dy);
+            if (length == 0) return;
+            float ux = dx / length, uy = dy / length;
+            float tipX = x - ux * sqSize * .43f, tipY = y - uy * sqSize * .43f;
+            float wing = sqSize * .14f;
+            coachArrow.moveTo(start.x + half + ux * sqSize * .22f, start.y + half + uy * sqSize * .22f);
+            coachArrow.lineTo(tipX, tipY);
+            coachArrow.moveTo(tipX - (ux + uy) * wing, tipY - (uy - ux) * wing);
+            coachArrow.lineTo(tipX, tipY);
+            coachArrow.lineTo(tipX - (ux - uy) * wing, tipY - (uy + ux) * wing);
+        }
+        coachPaint.setStyle(Paint.Style.STROKE);
+        coachPaint.setStrokeJoin(Paint.Join.ROUND);
+        coachPaint.setStrokeCap(Paint.Cap.ROUND);
+        coachPaint.setColor(0xe6ffffff);
+        coachPaint.setStrokeWidth(sqSize * .095f);
+        canvas.drawPath(coachArrow, coachPaint);
+        coachPaint.setColor(0xffb7390d);
+        coachPaint.setStrokeWidth(sqSize * .06f);
+        canvas.drawPath(coachArrow, coachPaint);
     }
 
     private void drawMoveHints(Canvas canvas) {

@@ -87,6 +87,7 @@ import androidx.activity.OnBackPressedCallback;
 import com.google.android.material.navigation.NavigationBarView;
 import org.petero.droidfish.ui.HomePanel;
 import org.petero.droidfish.ui.MoveHistory;
+import org.petero.droidfish.ui.MoveInsightsPanel;
 import org.petero.droidfish.ui.OpeningExplorer;
 import org.petero.droidfish.ui.MainDestination;
 import org.petero.droidfish.ui.NavigationState;
@@ -209,6 +210,8 @@ public class DroidFish extends AppCompatActivity
     private ScrollView moveListScroll;
     private MoveListView moveList;
     private MoveHistory history;
+    private MoveInsightsPanel coach;
+    private int restoredReason;
     private boolean fullNotation;
     private View thinkingScroll;
     private TextView thinking;
@@ -438,6 +441,7 @@ public class DroidFish extends AppCompatActivity
                     boolean blindMode = !cb.blindMode;
                     setBooleanPref("blindMode", blindMode);
                     cb.setBlindMode(blindMode);
+                    refreshCoach();
                 }
             });
             addAction(new UIAction() {
@@ -601,6 +605,7 @@ public class DroidFish extends AppCompatActivity
             settings.edit().putString("recentFiles", recents.save()).apply();
         }
         if (savedInstanceState != null) {
+            restoredReason = savedInstanceState.getInt("coachReason");
             fullNotation = savedInstanceState.getBoolean("fullNotation");
             navigation.restore(savedInstanceState.getString("homePage"));
             pendingFile = savedInstanceState.getString("pendingFile");
@@ -1009,6 +1014,11 @@ public class DroidFish extends AppCompatActivity
 
     /** Re-initialize UI when layout should change because of rotation or handedness change. */
     private void reInitUI() {
+        if (coach != null) {
+            restoredReason = coach.selection();
+            coach.release();
+        }
+        coach = null;
         ChessBoardPlay oldCB = cb;
         String statusStr = status.getText().toString();
         initUI();
@@ -1146,6 +1156,7 @@ public class DroidFish extends AppCompatActivity
             analysisComplete = false;
         }
         ctrl.setAnalysisSuspended(analysisPaused || !board);
+        refreshCoach();
         if (analysisPaused || !board) clearPendingClassification();
         android.view.MenuItem item = tabs.getMenu().findItem(tab.id);
         item.setChecked(true);
@@ -1393,6 +1404,7 @@ public class DroidFish extends AppCompatActivity
             return true;
         };
         moveList.setOnLongClickListener(notationMenu);
+        coach = new MoveInsightsPanel(this, settings, cb, restoredReason, this::refreshCoach);
         history = new MoveHistory(findViewById(R.id.move_strip), this::goNode, notationMenu);
         findViewById(R.id.history_toggle).setOnClickListener(v -> {
             fullNotation = !fullNotation;
@@ -1478,6 +1490,7 @@ public class DroidFish extends AppCompatActivity
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        if (coach != null) outState.putInt("coachReason", coach.selection());
         outState.putBoolean("fullNotation", fullNotation);
         outState.putString("homePage", navigation.save());
         outState.putString("pendingFile", pendingFile);
@@ -1533,6 +1546,7 @@ public class DroidFish extends AppCompatActivity
 
     @Override
     protected void onDestroy() {
+        if (coach != null) coach.release();
         if (explorer != null) explorer.dismiss();
         clearPendingClassification();
         setAutoMode(AutoMode.OFF);
@@ -1566,6 +1580,7 @@ public class DroidFish extends AppCompatActivity
         cb.toggleSelection = getIntSetting("squareSelectType", 0) == 1;
         cb.highlightLastMove = settings.getBoolean("highlightLastMove", true);
         cb.setBlindMode(settings.getBoolean("blindMode", false));
+        refreshCoach();
         cb.setFlipOppositePieces(settings.getBoolean("flipOppositePieces", false));
         mShowMoveClassifications = settings.getBoolean("showMoveClassifications", true);
         cb.setShowMoveClassifications(mShowMoveClassifications);
@@ -2463,6 +2478,14 @@ public class DroidFish extends AppCompatActivity
         status.setText(str);
     }
 
+    private void refreshCoach() {
+        if (coach == null || history == null) return;
+        boolean visible = navigation.onBoard() && !fullNotation && gameMode != null &&
+                gameMode.analysisMode() && !cb.blindMode;
+        TextView label = findViewById(R.id.modeItem);
+        coach.bind(ctrl, visible, label.getText(), history.canRedo());
+    }
+
     private void updateNotationLayout() {
         findViewById(R.id.move_strip).setVisibility(fullNotation ? View.GONE : View.VISIBLE);
         moveListScroll.setVisibility(fullNotation ? View.VISIBLE : View.GONE);
@@ -2484,6 +2507,7 @@ public class DroidFish extends AppCompatActivity
             label.setText(current);
             label.setContentDescription(current + ", " + getString(R.string.select_game_mode));
         }
+        refreshCoach();
         if (!fullNotation) return;
         moveList.setText(gameTextListener.getText());
         int currPos = gameTextListener.getCurrPos();

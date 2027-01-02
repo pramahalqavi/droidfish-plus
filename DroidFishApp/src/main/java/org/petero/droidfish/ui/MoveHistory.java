@@ -64,6 +64,8 @@ public final class MoveHistory extends RecyclerView.Adapter<MoveHistory.Cell> {
                 : number(selected) + " " + san(selected);
     }
 
+    public boolean canRedo() { return selected + 1 < moves.size(); }
+
     public void revealCurrent() {
         int index = Math.max(0, selected);
         if (index == 0 || index < layout.findFirstCompletelyVisibleItemPosition()

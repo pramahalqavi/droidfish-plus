@@ -49,10 +49,21 @@
                 android:id="@+id/move_strip"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_toStartOf="@+id/history_toggle"
+                android:layout_toStartOf="@+id/coach_shortcut"
                 android:layoutDirection="ltr"
                 android:tag="m3_card"
                 android:overScrollMode="ifContentScrolls" />
+
+            <ImageButton
+                android:id="@id/coach_shortcut"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_toStartOf="@+id/history_toggle"
+                android:visibility="gone"
+                android:contentDescription="@string/coach_title_empty"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                app:srcCompat="@drawable/ic_insight"
+                app:tint="?attr/colorPrimary" />
 
             <ImageButton
                 android:id="@id/history_toggle"
@@ -84,10 +95,12 @@
                     android:padding="0dp" />
             </ScrollView>
 
+            <include layout="@layout/move_insights" />
+
             <view
                 class="org.petero.droidfish.view.MyScrollView"
                 android:id="@+id/scrollViewBot"
-                android:layout_below="@id/move_strip"
+                android:layout_below="@id/coach"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@color/md_theme_surfaceContainerHigh"
