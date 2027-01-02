@@ -31,10 +31,21 @@ public class ScanActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         
-        // Ensure no layout is set since we want it transparent
-        // setContentView(R.layout.scan_activity);
-        
-        showChoiceDialog();
+        if (savedInstanceState != null) {
+            cameraImageUri = savedInstanceState.getParcelable("cameraImageUri");
+        } else if (!getIntent().hasExtra("camera")) {
+            showChoiceDialog();
+        } else if (getIntent().getBooleanExtra("camera", false)) {
+            openCamera();
+        } else {
+            pickImage();
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putParcelable("cameraImageUri", cameraImageUri);
+        super.onSaveInstanceState(state);
     }
 
     private void showChoiceDialog() {
@@ -106,6 +117,8 @@ public class ScanActivity extends AppCompatActivity {
         if (code == REQUEST_IMAGE_CAPTURE) {
             if (grants.length > 0 && grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
                 openCamera();
+            else if (getIntent().hasExtra("camera"))
+                finish();
             else
                 showChoiceDialog();
         }

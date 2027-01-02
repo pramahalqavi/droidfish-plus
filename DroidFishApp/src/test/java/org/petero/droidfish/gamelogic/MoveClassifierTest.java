@@ -6,6 +6,14 @@ import static org.junit.Assert.*;
 public class MoveClassifierTest {
 
     @Test
+    public void loadingRequiresActiveAnalysis() {
+        assertEquals(MoveClassification.LOADING, MoveClassification.awaitingScore(null, true));
+        assertEquals(MoveClassification.NONE, MoveClassification.awaitingScore(null, false));
+        assertEquals(MoveClassification.NONE, MoveClassification.awaitingScore(MoveClassification.LOADING, false));
+        assertEquals(MoveClassification.BEST, MoveClassification.awaitingScore(MoveClassification.BEST, false));
+    }
+
+    @Test
     public void testBookMove() {
         MoveClassification mc = MoveClassifier.classify(
             true, true, 20, false, 0, 20, false, 0, false

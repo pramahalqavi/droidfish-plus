@@ -178,6 +178,11 @@ public abstract class ChessBoard extends View {
         }
     }
 
+    public void clearLoadingClassification() {
+        if (currentMoveClassification == MoveClassification.LOADING)
+            setMoveClassification(lastMove, MoveClassification.NONE);
+    }
+
     public void setMoveClassification(Move move, MoveClassification classification) {
         boolean changed = (this.lastMove != move) || (this.currentMoveClassification != classification);
         this.lastMove = move;

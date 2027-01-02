@@ -83,6 +83,15 @@ import com.caverock.androidsvg.SVGParseException;
 import com.kalab.chess.enginesupport.ChessEngine;
 import com.kalab.chess.enginesupport.ChessEngineResolver;
 
+import androidx.activity.OnBackPressedCallback;
+import com.google.android.material.navigation.NavigationBarView;
+import org.petero.droidfish.ui.HomePanel;
+import org.petero.droidfish.ui.MoveHistory;
+import org.petero.droidfish.ui.OpeningExplorer;
+import org.petero.droidfish.ui.MainDestination;
+import org.petero.droidfish.ui.NavigationState;
+import org.petero.droidfish.ui.RecentFiles;
+
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -199,16 +208,17 @@ public class DroidFish extends AppCompatActivity
     private int evalMateMoves = 0;
     private ScrollView moveListScroll;
     private MoveListView moveList;
+    private MoveHistory history;
+    private boolean fullNotation;
     private View thinkingScroll;
     private TextView thinking;
     private View buttons;
     private ImageButton custom1Button, custom2Button;
-    private TextView custom1Label, custom2Label;
-    private View custom1Pill, custom2Pill, modePill, undoPill, redoPill;
-    private TextView modeLabel, undoLabel, redoLabel;
-    private ImageButton modeButton, undoButton, redoButton;
+    private View custom1Pill, custom2Pill, undoPill, redoPill;
+    private ImageButton undoButton, redoButton;
     private ButtonActions custom1ButtonActions, custom2ButtonActions;
     private TextView whiteTitleText, blackTitleText, engineTitleText;
+    private OpeningExplorer explorer;
     private View secondTitleLine;
     private TextView whiteFigText, blackFigText, summaryTitleText;
     private Dialog moveListMenuDlg;
@@ -299,6 +309,8 @@ public class DroidFish extends AppCompatActivity
                     boardFlipped = !cb.flipped;
                     setBooleanPref("boardFlipped", boardFlipped);
                     cb.setFlipped(boardFlipped);
+                    updatePlayerRows();
+                    if (evaluationBar != null) evaluationBar.setFlipped(boardFlipped);
                 }
             });
             addAction(new UIAction() {
@@ -581,6 +593,21 @@ public class DroidFish extends AppCompatActivity
         PreferenceManager.setDefaultValues(this, R.xml.preferences, false);
         settings = PreferenceManager.getDefaultSharedPreferences(this);
         cache = new ObjectCache();
+        recents = new RecentFiles(settings.getString("recentFiles", ""));
+        if (!settings.contains("recentFiles")) {
+            int type = currFileType();
+            if ((type == FT_PGN || type == FT_FEN) && new File(currPathName()).isFile())
+                recents.add(currPathName(), type == FT_FEN);
+            settings.edit().putString("recentFiles", recents.save()).apply();
+        }
+        if (savedInstanceState != null) {
+            fullNotation = savedInstanceState.getBoolean("fullNotation");
+            navigation.restore(savedInstanceState.getString("homePage"));
+            pendingFile = savedInstanceState.getString("pendingFile");
+            opponent = savedInstanceState.getInt("opponent", GameMode.PLAYER_WHITE);
+            analysisPaused = savedInstanceState.getBoolean("analysisPaused");
+        }
+        getOnBackPressedDispatcher().addCallback(this, homeBack);
 
         setWakeLock(false);
 
@@ -631,7 +658,7 @@ public class DroidFish extends AppCompatActivity
             handleIncomingIntent();
         }
 
-        startTourGuide();
+        if (navigation.onBoard()) startTourGuide();
     }
 
     @Override
@@ -651,7 +678,7 @@ public class DroidFish extends AppCompatActivity
                       .setTitle(getString(R.string.tour_leftMenu_title))
                       .setDescription(getString(R.string.tour_leftMenu_desc))
                       .setGravity(Gravity.BOTTOM | Gravity.RIGHT));
-        tg.playLater(whiteTitleText);
+        tg.playLater(findViewById(R.id.home_menu));
         guides.add(tg);
 
         tg = TourGuide.init(this);
@@ -659,7 +686,7 @@ public class DroidFish extends AppCompatActivity
                       .setTitle(getString(R.string.tour_rightMenu_title))
                       .setDescription(getString(R.string.tour_rightMenu_desc))
                       .setGravity(Gravity.BOTTOM | Gravity.LEFT));
-        tg.playLater(blackTitleText);
+        tg.playLater(findViewById(R.id.home_more));
         guides.add(tg);
 
         tg = TourGuide.init(this);
@@ -686,7 +713,7 @@ public class DroidFish extends AppCompatActivity
                       .setTitle(getString(R.string.tour_moveList_title))
                       .setDescription(getString(R.string.tour_moveList_desc))
                       .setGravity(gravity));
-        tg.playLater(moveListScroll);
+        tg.playLater(findViewById(R.id.history_toggle));
         guides.add(tg);
 
         tg = TourGuide.init(this);
@@ -1033,7 +1060,260 @@ public class DroidFish extends AppCompatActivity
         ctrl.setGameMode(gameMode);
     }
 
+    private final NavigationState navigation = new NavigationState();
+    private NavigationBarView tabs;
+    private RecentFiles recents;
+    private String pendingFile;
+    private boolean analysisPaused;
+    private boolean analysisComplete;
+    private final Runnable checkAnalysis = () -> {
+        if (navigation.onBoard() && !analysisPaused && gameMode.analysisMode() &&
+                this.hasEval && !ctrl.computerBusy()) {
+            analysisComplete = true;
+            clearPendingClassification();
+            updateBoardAction();
+        }
+    };
+    private int opponent = GameMode.PLAYER_WHITE;
+    private final OnBackPressedCallback homeBack = new OnBackPressedCallback(false) {
+        @Override public void handleOnBackPressed() {
+            if (drawerLayout.isDrawerOpen(Gravity.LEFT) || drawerLayout.isDrawerOpen(Gravity.RIGHT))
+                drawerLayout.closeDrawers();
+            else
+                showBoard();
+        }
+    };
+
+    private void bindNavigation() {
+        tabs = findViewById(R.id.main_tabs);
+        tabs.setOnItemSelectedListener(item -> {
+            MainDestination target = MainDestination.fromId(item.getItemId());
+            int mode = gameMode.getModeNr();
+            if (target == MainDestination.ANALYSIS && NavigationState.board(mode) == MainDestination.PLAY) {
+                new MaterialAlertDialogBuilder(this).setTitle(R.string.home_confirm)
+                        .setMessage(R.string.home_warning)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.home_analysis, (dialog, which) -> {
+                            navigation.back();
+                            newGameMode(GameMode.ANALYSIS);
+                            setBoardFlip(false);
+                        }).show();
+                return false;
+            }
+            navigation.open(target, mode);
+            setAutoMode(AutoMode.OFF);
+            renderHome();
+            return true;
+        });
+        tabs.setOnItemReselectedListener(item -> { });
+        findViewById(R.id.home_menu).setOnClickListener(v -> drawerLayout.openDrawer(Gravity.LEFT));
+        findViewById(R.id.home_more).setOnClickListener(v -> drawerLayout.openDrawer(Gravity.RIGHT));
+        findViewById(R.id.home_first).setOnClickListener(v -> jumpToMove(0));
+        findViewById(R.id.home_last).setOnClickListener(v -> jumpToMove(Integer.MAX_VALUE));
+        findViewById(R.id.home_pause).setOnClickListener(v -> {
+            if (!gameMode.analysisMode()) {
+                handleDrawerSelection(DrawerItemId.NEW_GAME);
+                return;
+            }
+            if (analysisComplete) {
+                ctrl.setAnalysisSuspended(true);
+                analysisComplete = false;
+            } else {
+                analysisPaused = !analysisPaused;
+            }
+            renderHome();
+        });
+    }
+
+    private void jumpToMove(int move) {
+        setAutoMode(AutoMode.OFF);
+        ctrl.gotoMove(move);
+    }
+
+    private void showBoard() {
+        navigation.back();
+        renderHome();
+    }
+
+    private void renderHome() {
+        if (tabs == null || gameMode == null || ctrl == null) return;
+        int mode = gameMode.getModeNr();
+        MainDestination tab = navigation.visible(mode);
+        boolean board = navigation.onBoard();
+        homeBack.setEnabled(!board);
+        if (!board) {
+            handlerTimer.removeCallbacks(checkAnalysis);
+            analysisComplete = false;
+        }
+        ctrl.setAnalysisSuspended(analysisPaused || !board);
+        if (analysisPaused || !board) clearPendingClassification();
+        android.view.MenuItem item = tabs.getMenu().findItem(tab.id);
+        item.setChecked(true);
+        findViewById(R.id.main).setVisibility(board ? View.VISIBLE : View.INVISIBLE);
+        ScrollView scroll = findViewById(R.id.home_scroll);
+        scroll.setVisibility(board ? View.GONE : View.VISIBLE);
+        if (board) {
+            updateBoardAction();
+            return;
+        }
+        if (scroll.getTag() != tab) scroll.scrollTo(0, 0);
+        scroll.setTag(tab);
+        HomePanel panel = new HomePanel(findViewById(R.id.home_content), item.getTitle());
+        switch (tab) {
+        case PLAY: playSetup(panel); break;
+        case FILE: fileActions(panel); break;
+        case SCAN:
+            arShortcut(panel);
+            panel.section(R.string.home_import);
+            panel.row(R.drawable.ic_scan, R.string.home_photo, () -> scanPhoto(true));
+            panel.row(R.drawable.ic_folder, R.string.home_gallery, () -> scanPhoto(false));
+            panel.row(R.drawable.ic_edit_board, R.string.edit_board, () -> handleDrawerSelection(DrawerItemId.EDIT_BOARD));
+            break;
+        case SETTINGS: settingsHome(panel); break;
+        default: break;
+        }
+    }
+
+    private void updateBoardAction() {
+        TextView title = findViewById(R.id.board_title);
+        ImageButton action = findViewById(R.id.home_pause);
+        boolean edit = gameMode.getModeNr() == GameMode.EDIT_GAME;
+        action.setVisibility(edit ? View.GONE : View.VISIBLE);
+        if (!gameMode.analysisMode()) {
+            title.setText(edit ? R.string.edit_game : R.string.home_play);
+            action.setImageResource(R.drawable.ic_new_game);
+            action.setContentDescription(getString(R.string.home_setup));
+            return;
+        }
+        title.setText(analysisPaused ? R.string.home_paused :
+                analysisComplete ? R.string.home_complete : R.string.home_analysis);
+        action.setImageResource(analysisPaused || analysisComplete ?
+                android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause);
+        action.setContentDescription(getString(analysisPaused ? R.string.home_resume :
+                analysisComplete ? R.string.home_run : R.string.home_pause));
+        updateOpeningTitle();
+    }
+
+    private void arShortcut(HomePanel panel) {
+        panel.row(R.drawable.ic_scan, getString(R.string.home_ar),
+                () -> handleDrawerSelection(DrawerItemId.AR_SCAN), true);
+    }
+
+    private void scanPhoto(boolean camera) {
+        Intent intent = new Intent(this, org.petero.droidfish.activities.ScanActivity.class);
+        intent.putExtra("camera", camera);
+        startActivityForResult(intent, RESULT_EDITBOARD);
+    }
+
+    private void playSetup(HomePanel panel) {
+        panel.section(R.string.home_opponent);
+        int[] labels = { R.string.home_white, R.string.home_black, R.string.home_local };
+        int[] modes = { GameMode.PLAYER_WHITE, GameMode.PLAYER_BLACK, GameMode.TWO_PLAYERS };
+        for (int i = 0; i < modes.length; i++) {
+            int choice = modes[i];
+            panel.row(i == 2 ? R.drawable.ic_handshake : R.drawable.ic_engine, getString(labels[i]),
+                    () -> { opponent = choice; renderHome(); }, choice == opponent);
+        }
+        panel.section(R.string.home_settings);
+        if (opponent != GameMode.TWO_PLAYERS)
+            panel.row(R.drawable.ic_strength, R.string.set_engine_strength,
+                    () -> handleDrawerSelection(DrawerItemId.SET_STRENGTH));
+        choiceRow(panel, R.drawable.ic_timer, R.string.prefs_timeControl_title, "timeControl",
+                R.array.time_control_texts, R.array.time_control_values, Integer.toString(timeControl));
+        choiceRow(panel, R.drawable.ic_timer, R.string.prefs_timeIncrement_title, "timeIncrement",
+                R.array.time_increment_texts, R.array.time_increment_values, Integer.toString(timeIncrement));
+        choiceRow(panel, R.drawable.ic_timer, R.string.prefs_movesPerSession_title, "movesPerSession",
+                R.array.moves_per_session_texts, R.array.moves_per_session_values, Integer.toString(movesPerSession));
+        panel.row(R.drawable.ic_play, getString(R.string.home_start), () ->
+                new MaterialAlertDialogBuilder(this).setTitle(R.string.start_new_game)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.home_start, (dialog, which) -> startNewGame(
+                                opponent == GameMode.TWO_PLAYERS ? 3 : opponent == GameMode.PLAYER_WHITE ? 0 : 1))
+                        .show(), true);
+    }
+
+    private void choiceRow(HomePanel panel, int icon, int title, String key, int labels, int values, String fallback) {
+        String[] names = getResources().getStringArray(labels);
+        String[] keys = getResources().getStringArray(values);
+        int current = java.util.Arrays.asList(keys).indexOf(settings.getString(key, fallback));
+        String value = current < 0 ? fallback : names[current];
+        panel.row(icon, getString(title) + "  \u00b7  " + value, () ->
+                new MaterialAlertDialogBuilder(this).setTitle(title)
+                        .setSingleChoiceItems(names, current, (dialog, index) -> {
+                            settings.edit().putString(key, keys[index]).apply();
+                            dialog.dismiss();
+                            handlePrefsChange();
+                            renderHome();
+                        }).show(), false);
+    }
+
+    private void settingsHome(HomePanel panel) {
+        panel.section(R.string.engine);
+        panel.row(R.drawable.ic_engine, R.string.select_chess_engine,
+                () -> handleDrawerSelection(DrawerItemId.MANAGE_ENGINES));
+        if (storageAvailable())
+            panel.row(R.drawable.ic_book, R.string.home_book, () -> handleDrawerSelection(DrawerItemId.SELECT_BOOK));
+        choiceRow(panel, R.drawable.ic_tune, R.string.battery_profile, BatteryProfile.KEY,
+                R.array.battery_profiles, R.array.battery_keys, BatteryProfile.BALANCED.key);
+        panel.section(R.string.home_board);
+        panel.row(R.drawable.ic_palette, getString(R.string.select_color_theme) + "  \u00b7  " +
+                getString(ColorTheme.currentName(settings)), () -> handleDrawerSelection(DrawerItemId.SET_COLOR_THEME), false);
+        boolean labels = settings.getBoolean("drawSquareLabels", false);
+        panel.row(R.drawable.ic_fen, getString(R.string.home_coordinates) + "  \u00b7  " +
+                getString(labels ? R.string.home_on : R.string.home_off), () -> {
+            setBooleanPref("drawSquareLabels", !labels);
+            cb.setDrawSquareLabels(!labels);
+            renderHome();
+        }, false);
+        panel.row(R.drawable.ic_swap_vert, getString(R.string.home_orientation,
+                getString(cb.flipped ? R.string.home_top : R.string.home_bottom)), () -> {
+            boardFlipped = !cb.flipped;
+            setBooleanPref("boardFlipped", boardFlipped);
+            cb.setFlipped(boardFlipped);
+            updatePlayerRows();
+            if (evaluationBar != null) evaluationBar.setFlipped(boardFlipped);
+            renderHome();
+        }, false);
+        panel.row(R.drawable.ic_scan, R.string.home_scan, () -> tabs.setSelectedItemId(R.id.tab_scan));
+        panel.row(R.drawable.ic_settings, R.string.home_advanced, () -> handleDrawerSelection(DrawerItemId.SETTINGS));
+    }
+
+    private void finishImport(boolean fen) {
+        if (pendingFile != null) {
+            recents.add(pendingFile, fen);
+            settings.edit().putString("recentFiles", recents.save()).apply();
+        }
+        showBoard();
+    }
+
+    private void recentRows(HomePanel panel) {
+        panel.section(R.string.home_recents);
+        if (recents.list().isEmpty()) {
+            panel.note(R.string.home_empty);
+            return;
+        }
+        for (String entry : recents.list()) {
+            String path = entry.substring(1);
+            boolean fen = entry.startsWith("F");
+            String label = new File(path).getName();
+            if (!RecentFiles.available(entry)) label += "\n" + getString(R.string.home_missing);
+            panel.row(fen ? R.drawable.ic_fen : R.drawable.ic_folder, label, () -> {
+                if (!RecentFiles.available(entry)) {
+                    if (storageAvailable()) runFileAction(fen ? LOAD_POS : LOAD_GAME);
+                    else DroidFishApp.toast(getString(R.string.home_missing), Toast.LENGTH_SHORT);
+                } else if (fen) loadFENFromFile(path);
+                else loadPGNFromFile(path);
+            }, false);
+        }
+        panel.row(R.drawable.ic_clear, R.string.home_clear, () -> {
+            recents.clear();
+            settings.edit().putString("recentFiles", "").apply();
+            renderHome();
+        });
+    }
+
     private void initUI() {
+        tabs = null;
         leftHanded = leftHandedView();
         setContentView(leftHanded ? R.layout.main_left_handed : R.layout.main);
         overrideViewAttribs();
@@ -1093,6 +1373,7 @@ public class DroidFish extends AppCompatActivity
             }
         }
         ClickListener listener = new ClickListener();
+        findViewById(R.id.opening_title).setOnClickListener(v -> openExplorer());
         firstTitleLine.setOnClickListener(listener);
         firstTitleLine.setOnTouchListener(listener);
         secondTitleLine.setOnClickListener(listener);
@@ -1107,10 +1388,19 @@ public class DroidFish extends AppCompatActivity
         ChessBoardPlayListener cbpListener = new ChessBoardPlayListener(this, cb);
         cb.setOnTouchListener(cbpListener);
 
-        moveList.setOnLongClickListener(v -> {
+        View.OnLongClickListener notationMenu = v -> {
             reShowDialog(MOVELIST_MENU_DIALOG);
             return true;
+        };
+        moveList.setOnLongClickListener(notationMenu);
+        history = new MoveHistory(findViewById(R.id.move_strip), this::goNode, notationMenu);
+        findViewById(R.id.history_toggle).setOnClickListener(v -> {
+            fullNotation = !fullNotation;
+            updateNotationLayout();
+            moveListUpdated();
+            if (!fullNotation) history.revealCurrent();
         });
+        updateNotationLayout();
         thinking.setOnLongClickListener(v -> {
             if (mShowThinking || gameMode.analysisMode())
                 if (!pvMoves.isEmpty())
@@ -1122,19 +1412,14 @@ public class DroidFish extends AppCompatActivity
         View custom1Item = findViewById(R.id.custom1Item);
         custom1Pill = findViewById(R.id.custom1Pill);
         custom1Button = findViewById(R.id.custom1Button);
-        custom1Label = findViewById(R.id.custom1Label);
         custom1ButtonActions.setItemView(custom1Item, custom1Button, this);
 
         View custom2Item = findViewById(R.id.custom2Item);
         custom2Pill = findViewById(R.id.custom2Pill);
         custom2Button = findViewById(R.id.custom2Button);
-        custom2Label = findViewById(R.id.custom2Label);
         custom2ButtonActions.setItemView(custom2Item, custom2Button, this);
 
         View modeItem = findViewById(R.id.modeItem);
-        modePill = findViewById(R.id.modePill);
-        modeButton = findViewById(R.id.modeButton);
-        modeLabel = findViewById(R.id.modeLabel);
         View.OnClickListener modeClick = v -> {
             showDialog(GAME_MODE_DIALOG);
         };
@@ -1146,15 +1431,9 @@ public class DroidFish extends AppCompatActivity
             modeItem.setOnClickListener(modeClick);
             modeItem.setOnLongClickListener(modeLongClick);
         }
-        if (modeButton != null) {
-            modeButton.setOnClickListener(modeClick);
-            modeButton.setOnLongClickListener(modeLongClick);
-        }
-
         View undoItem = findViewById(R.id.undoItem);
         undoPill = findViewById(R.id.undoPill);
         undoButton = findViewById(R.id.undoButton);
-        undoLabel = findViewById(R.id.undoLabel);
         View.OnClickListener undoClick = v -> {
             setAutoMode(AutoMode.OFF);
             ctrl.undoMove();
@@ -1175,7 +1454,6 @@ public class DroidFish extends AppCompatActivity
         View redoItem = findViewById(R.id.redoItem);
         redoPill = findViewById(R.id.redoPill);
         redoButton = findViewById(R.id.redoButton);
-        redoLabel = findViewById(R.id.redoLabel);
         View.OnClickListener redoClick = v -> {
             setAutoMode(AutoMode.OFF);
             ctrl.redoMove();
@@ -1192,6 +1470,7 @@ public class DroidFish extends AppCompatActivity
             redoButton.setOnClickListener(redoClick);
             redoButton.setOnLongClickListener(redoLongClick);
         }
+        bindNavigation();
     }
 
     private static final int serializeVersion = 4;
@@ -1199,6 +1478,11 @@ public class DroidFish extends AppCompatActivity
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putBoolean("fullNotation", fullNotation);
+        outState.putString("homePage", navigation.save());
+        outState.putString("pendingFile", pendingFile);
+        outState.putInt("opponent", opponent);
+        outState.putBoolean("analysisPaused", analysisPaused);
         if (ctrl != null) {
             byte[] data = ctrl.toByteArray();
             byte[] token = data == null ? null : cache.storeBytes(data);
@@ -1211,7 +1495,7 @@ public class DroidFish extends AppCompatActivity
     protected void onResume() {
         lastVisibleMillis = 0;
         if (ctrl != null) {
-            ctrl.setArScanActive(false);
+            renderHome();
             ctrl.setGuiPaused(false);
         }
         notificationActive = true;
@@ -1230,6 +1514,8 @@ public class DroidFish extends AppCompatActivity
 
     @Override
     protected void onPause() {
+        clearPendingClassification();
+        handlerTimer.removeCallbacks(checkAnalysis);
         if (ctrl != null) {
             setAutoMode(AutoMode.OFF);
             ctrl.setGuiPaused(true);
@@ -1247,6 +1533,8 @@ public class DroidFish extends AppCompatActivity
 
     @Override
     protected void onDestroy() {
+        if (explorer != null) explorer.dismiss();
+        clearPendingClassification();
         setAutoMode(AutoMode.OFF);
         if (ctrl != null)
             ctrl.shutdownEngine();
@@ -1417,6 +1705,9 @@ public class DroidFish extends AppCompatActivity
      * Change the Pieces into figurine or regular (i.e. letters) display
      */
     private void setFigurineNotation(boolean displayAsFigures, int fontSize) {
+        history.setNotation(pgnOptions.view.pieceType != PGNOptions.PT_ENGLISH,
+                displayAsFigures ? figNotation : null, fontSize);
+        ((TextView)findViewById(R.id.modeItem)).setTypeface(displayAsFigures ? figNotation : null);
         if (displayAsFigures) {
             // increase the font cause it has different kerning and looks small
             float increaseFontSize = fontSize * 1.1f;
@@ -1448,39 +1739,29 @@ public class DroidFish extends AppCompatActivity
 
         setButtonData(custom1Button, bWidth, bHeight, custom1ButtonActions.getIcon());
         setButtonData(custom2Button, bWidth, bHeight, custom2ButtonActions.getIcon());
-        setButtonData(modeButton, bWidth, bHeight, R.raw.mode);
         setButtonData(undoButton, bWidth, bHeight, R.raw.left);
         setButtonData(redoButton, bWidth, bHeight, R.raw.right);
 
-        if (custom1Label != null)
-            custom1Label.setText(custom1ButtonActions.getLabel(this, R.string.nav_action_flip));
-        if (custom2Label != null)
-            custom2Label.setText(custom2ButtonActions.getLabel(this, R.string.nav_action_action));
+        custom1Button.setContentDescription(custom1ButtonActions.getLabel(this, R.string.nav_action_flip));
+        custom2Button.setContentDescription(custom2ButtonActions.getLabel(this, R.string.nav_action_action));
 
         updateNavItemsState();
     }
 
     private void updateNavItemsState() {
         int iconColor = com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF49454F);
-        int textColor = com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF49454F);
-
-        updateSingleNavItem(custom2Pill, custom2Button, custom2Label, iconColor, textColor);
-        updateSingleNavItem(custom1Pill, custom1Button, custom1Label, iconColor, textColor);
-        updateSingleNavItem(modePill, modeButton, modeLabel, iconColor, textColor);
-        updateSingleNavItem(undoPill, undoButton, undoLabel, iconColor, textColor);
-        updateSingleNavItem(redoPill, redoButton, redoLabel, iconColor, textColor);
+        updateSingleNavItem(custom2Pill, custom2Button, iconColor);
+        updateSingleNavItem(custom1Pill, custom1Button, iconColor);
+        updateSingleNavItem(undoPill, undoButton, iconColor);
+        updateSingleNavItem(redoPill, redoButton, iconColor);
     }
 
-    private void updateSingleNavItem(View pill, ImageButton button, TextView label,
-                                     int iconColor, int textColor) {
+    private void updateSingleNavItem(View pill, ImageButton button, int iconColor) {
         if (pill != null) {
             pill.setBackgroundResource(R.drawable.nav_indicator_pill);
         }
         if (button != null) {
             button.setColorFilter(iconColor, android.graphics.PorterDuff.Mode.SRC_IN);
-        }
-        if (label != null) {
-            label.setTextColor(textColor);
         }
     }
 
@@ -1769,7 +2050,7 @@ public class DroidFish extends AppCompatActivity
             break;
         case AR_SCAN:
             startActivity(new Intent(this, org.petero.droidfish.activities.ArScanActivity.class));
-            ctrl.setArScanActive(true);
+            ctrl.setAnalysisSuspended(true);
             break;
         case SCAN: {
             Intent i = new Intent(DroidFish.this, org.petero.droidfish.activities.ScanActivity.class);
@@ -1782,7 +2063,7 @@ public class DroidFish extends AppCompatActivity
             break;
         }
         case FILE_MENU:
-            reShowDialog(FILE_MENU_DIALOG);
+            tabs.setSelectedItemId(R.id.tab_file);
             break;
         case RESIGN:
             if (ctrl.humansTurn())
@@ -1847,6 +2128,7 @@ public class DroidFish extends AppCompatActivity
                 try {
                     String fen = data.getAction();
                     ctrl.setFENOrPGN(fen, true);
+                    showBoard();
                     if (data.hasExtra("boardFlipped")) {
                         boardFlipped = data.getBooleanExtra("boardFlipped", false);
                         setBooleanPref("boardFlipped", boardFlipped);
@@ -1867,11 +2149,13 @@ public class DroidFish extends AppCompatActivity
                     if ((modeNr != GameMode.ANALYSIS) && (modeNr != GameMode.EDIT_GAME))
                         newGameMode(GameMode.EDIT_GAME);
                     ctrl.setFENOrPGN(pgn, false);
+                    finishImport(false);
                     setBoardFlip(true);
                 } catch (ChessParseError e) {
                     DroidFishApp.toast(getParseErrString(e), Toast.LENGTH_SHORT);
                 }
             }
+            pendingFile = null;
             break;
         case RESULT_SAVE_PGN:
             if (resultCode == RESULT_OK) {
@@ -1934,6 +2218,7 @@ public class DroidFish extends AppCompatActivity
                 String fen = data.getAction();
                 setFenHelper(fen, false);
             }
+            pendingFile = null;
             break;
         case RESULT_EDITOPTIONS:
             if (resultCode == RESULT_OK) {
@@ -1959,7 +2244,18 @@ public class DroidFish extends AppCompatActivity
     }
 
     private void updateModeViews() {
+        renderHome();
         boolean isAnalysis = (gameMode != null && gameMode.analysisMode());
+        boolean players = gameMode != null && NavigationState.board(gameMode.getModeNr()) == MainDestination.PLAY
+                && findViewById(R.id.near_player) != null;
+        findViewById(R.id.opening_title).setVisibility(isAnalysis ? View.VISIBLE : View.GONE);
+        engineTitleText.setVisibility(isAnalysis ? View.GONE : View.VISIBLE);
+        whiteTitleText.setVisibility(isAnalysis || players ? View.GONE : View.VISIBLE);
+        blackTitleText.setVisibility(whiteTitleText.getVisibility());
+        if (findViewById(R.id.near_player) != null) {
+            findViewById(R.id.near_player).setVisibility(players ? View.VISIBLE : View.GONE);
+            findViewById(R.id.far_player).setVisibility(players ? View.VISIBLE : View.GONE);
+        }
         if (status != null) {
             status.setVisibility(isAnalysis ? View.GONE : View.VISIBLE);
         }
@@ -2045,6 +2341,7 @@ public class DroidFish extends AppCompatActivity
             }
         }
         cb.setFlipped(flipped);
+        updatePlayerRows();
         if (evaluationBar != null) {
             evaluationBar.setFlipped(flipped);
         }
@@ -2109,15 +2406,85 @@ public class DroidFish extends AppCompatActivity
             throw new RuntimeException();
         }
         setStatusString(str);
-        updateModeViews();
+        updateOpeningTitle();
+        updateMoveClassificationState();
+    }
+
+    private void openExplorer() {
+        if (ctrl == null || !gameMode.analysisMode()) return;
+        setAutoMode(AutoMode.OFF);
+        String fen = ctrl.getFEN();
+        TextView title = findViewById(R.id.opening_title);
+        if (explorer != null) explorer.dismiss();
+        explorer = new OpeningExplorer(this, fen, title.getText(), uci -> {
+            Move move = TextIO.UCIstringToMove(uci);
+            Position pos = new Position(ctrl.getGame().currPos());
+            if (!gameMode.analysisMode() || !fen.equals(ctrl.getFEN()) || move == null ||
+                    !MoveGen.instance.legalMoves(pos).contains(move)) {
+                DroidFishApp.toast(getString(R.string.explore_changes), Toast.LENGTH_SHORT);
+                return;
+            }
+            ctrl.makeHumanMove(move, true);
+        });
+        explorer.show();
+    }
+
+    private void updateOpeningTitle() {
+        if (gameMode == null || !gameMode.analysisMode() || cb == null || cb.pos == null) return;
+        TextView opening = findViewById(R.id.opening_title);
+        String name = getString(R.string.home_position);
+        if ((mEcoHints == ECO_HINTS_ALWAYS || (mEcoHints == ECO_HINTS_AUTO && distToEcoTree <= 10))
+                && ecoInfoStr != null && !ecoInfoStr.isEmpty())
+            name = Html.fromHtml(ecoInfoStr).toString();
+        String turn = getString(cb.pos.whiteMove ? R.string.whites_move : R.string.blacks_move);
+        String caption = turn + "  \u00b7  " + name;
+        if (!caption.contentEquals(opening.getText())) {
+            opening.setText(caption);
+            opening.setContentDescription(getString(R.string.explore_action, caption));
+        }
+    }
+
+    private void updatePlayerRows() {
+        TextView near = findViewById(R.id.near_player);
+        if (near == null || cb == null || cb.pos == null || gameMode == null || NavigationState.board(gameMode.getModeNr()) != MainDestination.PLAY)
+            return;
+        TextView far = findViewById(R.id.far_player);
+        TextView white = cb.flipped ? far : near;
+        TextView black = cb.flipped ? near : far;
+        white.setText(whiteTitleText.getText());
+        black.setText(blackTitleText.getText());
+        white.setTypeface(null, cb.pos.whiteMove ? Typeface.BOLD : Typeface.NORMAL);
+        black.setTypeface(null, cb.pos.whiteMove ? Typeface.NORMAL : Typeface.BOLD);
+        white.setBackgroundResource(cb.pos.whiteMove ? R.color.md_theme_primaryContainer : android.R.color.transparent);
+        black.setBackgroundResource(!cb.pos.whiteMove ? R.color.md_theme_primaryContainer : android.R.color.transparent);
     }
 
     private void setStatusString(String str) {
         status.setText(str);
     }
 
+    private void updateNotationLayout() {
+        findViewById(R.id.move_strip).setVisibility(fullNotation ? View.GONE : View.VISIBLE);
+        moveListScroll.setVisibility(fullNotation ? View.VISIBLE : View.GONE);
+        ImageButton toggle = findViewById(R.id.history_toggle);
+        toggle.setImageResource(fullNotation ? R.drawable.ic_swap_horiz : R.drawable.ic_history_list);
+        toggle.setContentDescription(getString(fullNotation ? R.string.history_compact : R.string.history_full));
+        android.widget.RelativeLayout.LayoutParams params =
+                (android.widget.RelativeLayout.LayoutParams) thinkingScroll.getLayoutParams();
+        params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM,
+                fullNotation ? android.widget.RelativeLayout.TRUE : 0);
+        thinkingScroll.setLayoutParams(params);
+    }
+
     @Override
     public void moveListUpdated() {
+        if (ctrl != null && ctrl.getGame() != null) {
+            String current = history.update(ctrl.getGame().tree, autoScrollMoveList && !fullNotation);
+            TextView label = findViewById(R.id.modeItem);
+            label.setText(current);
+            label.setContentDescription(current + ", " + getString(R.string.select_game_mode));
+        }
+        if (!fullNotation) return;
         moveList.setText(gameTextListener.getText());
         int currPos = gameTextListener.getCurrPos();
         int line = moveList.getLineForOffset(currPos);
@@ -2157,7 +2524,21 @@ public class DroidFish extends AppCompatActivity
     public void setPosition(Position pos, String variantInfo, ArrayList<Move> variantMoves) {
         variantStr = variantInfo;
         this.variantMoves = variantMoves;
+        if (!pos.equals(cb.pos)) {
+            handlerTimer.removeCallbacks(checkAnalysis);
+            analysisComplete = false;
+            if (tabs != null && navigation.onBoard()) updateBoardAction();
+            thinkingStr1 = thinkingStr2 = ecoInfoStr = bookInfoStr = "";
+            pvMoves = new ArrayList<>();
+            bookMoves = null;
+        }
         cb.setPosition(pos);
+        if (gameMode.analysisMode() && analysisPaused && ctrl.getGame() != null) {
+            org.petero.droidfish.book.EcoDb.Result eco =
+                    org.petero.droidfish.book.EcoDb.getInstance().getEco(ctrl.getGame().tree);
+            ecoInfoStr = eco.getName();
+            distToEcoTree = eco.distToEcoTree;
+        }
         setBoardFlip();
         updateThinkingInfo();
         setEgtbHints(cb.getSelectedSquare());
@@ -2207,15 +2588,7 @@ public class DroidFish extends AppCompatActivity
                 evalIsMate = currNode.evalIsMate;
                 evalMateMoves = currNode.evalMateMoves;
             } else {
-                GameTree.Node parentNode = (currNode != null) ? currNode.getParent() : null;
-                if (parentNode != null && parentNode.evalScore != Integer.MIN_VALUE) {
-                    hasEval = true;
-                    evalWhiteScore = parentNode.evalScore;
-                    evalIsMate = parentNode.evalIsMate;
-                    evalMateMoves = parentNode.evalMateMoves;
-                } else {
-                    hasEval = false;
-                }
+                hasEval = false;
             }
         } else {
             hasEval = false;
@@ -2258,6 +2631,14 @@ public class DroidFish extends AppCompatActivity
         }
 
         if (ti.hasScore) {
+            if (gameMode.analysisMode() && !analysisPaused && navigation.onBoard()) {
+                if (analysisComplete) {
+                    analysisComplete = false;
+                    updateBoardAction();
+                }
+                handlerTimer.removeCallbacks(checkAnalysis);
+                handlerTimer.postDelayed(checkAnalysis, 700);
+            }
             hasEval = true;
             evalWhiteScore = ti.whiteScore;
             evalIsMate = ti.isMate;
@@ -2295,7 +2676,28 @@ public class DroidFish extends AppCompatActivity
         updateMoveClassificationState();
     }
 
+    // An engine may stop without sending a final score.
+    private final Runnable checkPendingClassification = new Runnable() {
+        @Override public void run() {
+            if (waitingForScore())
+                handlerTimer.postDelayed(this, 300);
+            else
+                clearPendingClassification();
+        }
+    };
+
+    private boolean waitingForScore() {
+        return navigation.onBoard() && !analysisPaused && !analysisComplete &&
+                ctrl != null && ctrl.analysisRequested();
+    }
+
+    private void clearPendingClassification() {
+        handlerTimer.removeCallbacks(checkPendingClassification);
+        if (cb != null) cb.clearLoadingClassification();
+    }
+
     private void updateMoveClassificationState() {
+        handlerTimer.removeCallbacks(checkPendingClassification);
         if (cb == null)
             return;
         boolean active = mShowMoveClassifications && (gameMode != null) && gameMode.analysisMode();
@@ -2373,11 +2775,11 @@ public class DroidFish extends AppCompatActivity
         }
 
         if (!hasEval || currNode.evalScore == Integer.MIN_VALUE) {
-            if (currNode.moveClassification != null) {
-                cb.setMoveClassification(lastMove, currNode.moveClassification);
-            } else {
-                cb.setMoveClassification(lastMove, MoveClassification.LOADING);
-            }
+            MoveClassification badge = MoveClassification.awaitingScore(
+                    currNode.moveClassification, waitingForScore());
+            cb.setMoveClassification(lastMove, badge);
+            if (badge == MoveClassification.LOADING)
+                handlerTimer.postDelayed(checkPendingClassification, 300);
             return;
         }
 
@@ -2518,8 +2920,9 @@ public class DroidFish extends AppCompatActivity
             }
             thinking.setText(sb.toString(), TextView.BufferType.SPANNABLE);
         }
+        updateOpeningTitle();
         int maxDistToEcoTree = 10;
-        if ((mEcoHints == ECO_HINTS_ALWAYS ||
+        if (!gameMode.analysisMode() && (mEcoHints == ECO_HINTS_ALWAYS ||
             (mEcoHints == ECO_HINTS_AUTO && distToEcoTree <= maxDistToEcoTree)) &&
             !ecoInfoStr.isEmpty()) {
             String s = thinkingEmpty ? "" : "<br>";
@@ -2746,7 +3149,8 @@ public class DroidFish extends AppCompatActivity
 
     private void startNewGame(int type) {
         if (type != 2) {
-            int gameModeType = (type == 0) ? GameMode.PLAYER_WHITE : GameMode.PLAYER_BLACK;
+            int gameModeType = type == 3 ? GameMode.TWO_PLAYERS :
+                    type == 0 ? GameMode.PLAYER_WHITE : GameMode.PLAYER_BLACK;
             Editor editor = settings.edit();
             String gameModeStr = String.format(Locale.US, "%d", gameModeType);
             editor.putString("gameMode", gameModeStr);
@@ -2755,8 +3159,10 @@ public class DroidFish extends AppCompatActivity
         }
         TimeControlData tcData = new TimeControlData();
         tcData.setTimeControl(timeControl, movesPerSession, timeIncrement);
+        navigation.back();
         speech.flushQueue();
         ctrl.newGame(gameMode, tcData);
+        updateModeViews();
         ctrl.startGame();
         setBoardFlip(true);
         updateEngineTitle(ctrl.eloData().getEloToUse()); // Game mode affects Elo setting
@@ -2986,6 +3392,7 @@ public class DroidFish extends AppCompatActivity
                         if (mode != GameMode.ANALYSIS && mode != GameMode.EDIT_GAME)
                             newGameMode(GameMode.EDIT_GAME);
                         ctrl.setFENOrPGN(pgn, true);
+                        showBoard();
                         setBoardFlip(true);
                         dialog.dismiss();
                     } catch (ChessParseError e) {
@@ -2995,16 +3402,20 @@ public class DroidFish extends AppCompatActivity
         dialog.show();
     }
 
-    private Dialog fileMenuDialog() {
-        final int LOAD_LAST_FILE    = 0;
-        final int LOAD_GAME         = 1;
-        final int LOAD_POS          = 2;
-        final int LOAD_SCID_GAME    = 3;
-        final int SAVE_GAME         = 4;
-        final int LOAD_DELETED_GAME = 5;
-        final int LOAD_PGN_TEXT     = 6;
+    private static final int LOAD_LAST_FILE    = 0;
+    private static final int LOAD_GAME         = 1;
+    private static final int LOAD_POS          = 2;
+    private static final int LOAD_SCID_GAME    = 3;
+    private static final int SAVE_GAME         = 4;
+    private static final int LOAD_DELETED_GAME = 5;
+    private static final int LOAD_PGN_TEXT     = 6;
 
-        setAutoMode(AutoMode.OFF);
+    private Dialog fileMenuDialog() {
+        return fileActions(null);
+    }
+
+    private Dialog fileActions(HomePanel panel) {
+        if (panel == null) setAutoMode(AutoMode.OFF);
         List<String> lst = new ArrayList<>();
         final List<Integer> actions = new ArrayList<>();
         if (storageAvailable() && currFileType() != FT_NONE) {
@@ -3026,37 +3437,55 @@ public class DroidFish extends AppCompatActivity
         if (storageAvailable()) {
             lst.add(getString(R.string.save_game)); actions.add(SAVE_GAME);
         }
-        AlertDialog.Builder builder = new MaterialAlertDialogBuilder(this);
-        builder.setTitle(R.string.load_save_menu);
-        builder.setItems(lst.toArray(new String[0]), (dialog, item) -> {
-            switch (actions.get(item)) {
-            case LOAD_LAST_FILE:
-                loadLastFile();
-                break;
-            case LOAD_PGN_TEXT:
-                loadPgnTextDialog();
-                break;
-            case LOAD_GAME:
-                selectFile(R.string.select_pgn_file, R.string.pgn_load, "currentPGNFile", pgnDir,
-                              SELECT_PGN_FILE_DIALOG, RESULT_OI_PGN_LOAD);
-                break;
-            case SAVE_GAME:
-                selectFile(R.string.select_pgn_file_save, R.string.pgn_save, "currentPGNFile", pgnDir,
-                              SELECT_PGN_FILE_SAVE_DIALOG, RESULT_OI_PGN_SAVE);
-                break;
-            case LOAD_POS:
-                selectFile(R.string.select_fen_file, R.string.pgn_load, "currentFENFile", fenDir,
-                              SELECT_FEN_FILE_DIALOG, RESULT_OI_FEN_LOAD);
-                break;
-            case LOAD_SCID_GAME:
-                selectScidFile();
-                break;
-            case LOAD_DELETED_GAME:
-                loadPGNFromFile(getAutoSaveFile(), false);
-                break;
+        if (panel != null) {
+            panel.section(R.string.home_import);
+            for (int i = 0; i < actions.size(); i++) {
+                int action = actions.get(i);
+                if (action == SAVE_GAME) continue;
+                int icon = action == LOAD_PGN_TEXT ? R.drawable.ic_paste :
+                        action == LOAD_POS ? R.drawable.ic_fen : R.drawable.ic_folder;
+                panel.row(icon, lst.get(i), () -> runFileAction(action), action == LOAD_GAME);
             }
-        });
-        return builder.create();
+            panel.row(R.drawable.ic_copy, R.string.clipboard, () -> showDialog(CLIPBOARD_DIALOG));
+            panel.section(R.string.home_export);
+            if (actions.contains(SAVE_GAME))
+                panel.row(R.drawable.ic_book, R.string.save_game, () -> runFileAction(SAVE_GAME));
+            panel.row(R.drawable.ic_swap_horiz, R.string.share_game, () -> shareGameOrText(true));
+            recentRows(panel);
+            return null;
+        }
+        return new MaterialAlertDialogBuilder(this).setTitle(R.string.load_save_menu)
+                .setItems(lst.toArray(new String[0]), (dialog, item) -> runFileAction(actions.get(item)))
+                .create();
+    }
+
+    private void runFileAction(int action) {
+        switch (action) {
+        case LOAD_LAST_FILE:
+            loadLastFile();
+            break;
+        case LOAD_PGN_TEXT:
+            loadPgnTextDialog();
+            break;
+        case LOAD_GAME:
+            selectFile(R.string.select_pgn_file, R.string.pgn_load, "currentPGNFile", pgnDir,
+                          SELECT_PGN_FILE_DIALOG, RESULT_OI_PGN_LOAD);
+            break;
+        case SAVE_GAME:
+            selectFile(R.string.select_pgn_file_save, R.string.pgn_save, "currentPGNFile", pgnDir,
+                          SELECT_PGN_FILE_SAVE_DIALOG, RESULT_OI_PGN_SAVE);
+            break;
+        case LOAD_POS:
+            selectFile(R.string.select_fen_file, R.string.pgn_load, "currentFENFile", fenDir,
+                          SELECT_FEN_FILE_DIALOG, RESULT_OI_FEN_LOAD);
+            break;
+        case LOAD_SCID_GAME:
+            selectScidFile();
+            break;
+        case LOAD_DELETED_GAME:
+            loadPGNFromFile(getAutoSaveFile(), false);
+            break;
+        }
     }
 
     /** Open dialog to select a game/position from the last used file. */
@@ -3360,6 +3789,7 @@ public class DroidFish extends AppCompatActivity
             ctrl.prefsChanged(false);
             dialog.dismiss();
             overrideViewAttribs();
+            renderHome();
         });
         return builder.create();
     }
@@ -4239,6 +4669,7 @@ public class DroidFish extends AppCompatActivity
 
     /** Load a PGN game from a file. */
     private void loadPGNFromFile(String pathName, boolean updateCurrFile) {
+        pendingFile = updateCurrFile ? pathName : null;
         if (updateCurrFile) {
             Editor editor = settings.edit();
             editor.putString("currentPGNFile", pathName);
@@ -4258,6 +4689,7 @@ public class DroidFish extends AppCompatActivity
         if (pathName == null)
             return;
         Editor editor = settings.edit();
+        pendingFile = pathName;
         editor.putString("currentFENFile", pathName);
         editor.putInt("currFT", FT_FEN);
         editor.apply();
@@ -4272,6 +4704,8 @@ public class DroidFish extends AppCompatActivity
             return;
         try {
             ctrl.setFENOrPGN(fen, setModified);
+            if (!setModified) finishImport(true);
+            else showBoard();
         } catch (ChessParseError e) {
             // If FEN corresponds to illegal chess position, go into edit board mode.
             try {
@@ -4467,14 +4901,22 @@ public class DroidFish extends AppCompatActivity
     @Override
     public void setRemainingTime(int wTime, int bTime, int nextUpdate) {
         if (ctrl.getGameMode().clocksActive()) {
-            whiteTitleText.setText(formatClockText(true, timeToString(wTime)));
-            blackTitleText.setText(formatClockText(false, timeToString(bTime)));
+            String white = "", black = "";
+            if (findViewById(R.id.near_player) != null) {
+                TreeMap<String,String> names = new TreeMap<>();
+                ctrl.getHeaders(names);
+                white = "    " + names.get("White");
+                black = "    " + names.get("Black");
+            }
+            whiteTitleText.setText(formatClockText(true, timeToString(wTime) + white));
+            blackTitleText.setText(formatClockText(false, timeToString(bTime) + black));
         } else {
             TreeMap<String,String> headers = new TreeMap<>();
             ctrl.getHeaders(headers);
             whiteTitleText.setText(formatClockText(true, headers.get("White")));
             blackTitleText.setText(formatClockText(false, headers.get("Black")));
         }
+        updatePlayerRows();
         handlerTimer.removeCallbacks(r);
         if (nextUpdate > 0)
             handlerTimer.postDelayed(r, nextUpdate);

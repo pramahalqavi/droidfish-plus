@@ -69,6 +69,23 @@ public class ChessBoardPlay extends ChessBoard {
     protected int getSqSizeW(int width) { return (width) / 8; }
     @Override
     protected int getSqSizeH(int height) { return (height) / 8; }
+    // The parent measures the board before notation, move controls and the lower player row.
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        super.onMeasure(widthSpec, heightSpec);
+        if (getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT)
+            return;
+        int available = MeasureSpec.getSize(heightSpec);
+        int width = MeasureSpec.getSize(widthSpec);
+        android.view.View near = getRootView().findViewById(R.id.near_player);
+        boolean playing = near != null && near.getVisibility() == VISIBLE;
+        float density = getResources().getDisplayMetrics().density;
+        float font = getResources().getConfiguration().fontScale;
+        int reserve = Math.round(density * (78 + font * (playing ? 96 : 60)));
+        int height = Math.min(width, Math.max(available / 3, available - reserve));
+        setMeasuredDimension(width, height);
+    }
+
     @Override
     protected int getMaxHeightPercentage() { return 75; }
     @Override

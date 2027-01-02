@@ -123,6 +123,18 @@ public class ColorTheme {
     }
     };
 
+    static int currentName(SharedPreferences settings) {
+        for (int i = 0; i < themeNames.length; i++) {
+            int j = 0;
+            for (; j < prefNames.length; j++) {
+                String color = settings.getString(prefPrefix + prefNames[j], themeColors[defaultTheme][j]);
+                if (!themeColors[i][j].equalsIgnoreCase(color)) break;
+            }
+            if (j == prefNames.length) return themeNames[i];
+        }
+        return R.string.home_custom;
+    }
+
     final void readColors(SharedPreferences settings) {
         for (int i = 0; i < numColors; i++) {
             if (i == CURRENT_MOVE || i == PGN_COMMENT || i == FONT_FOREGROUND || i == GENERAL_BACKGROUND)

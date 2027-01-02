@@ -1,0 +1,25 @@
+<resources>
+    <string name="explore_title">Opening explorer</string>
+    <string name="explore_source">Lichess Masters</string>
+    <string name="explore_action">%1$s. Open Lichess Masters explorer</string>
+    <string name="explore_loading">Loading master games…</string>
+    <string name="explore_none">No master games found for this position.</string>
+    <string name="explore_failed">Could not load master games. Check your connection and try again.</string>
+    <string name="explore_limit">Lichess is limiting requests. Try again in a minute.</string>
+    <string name="explore_invalid">This position is unavailable in Lichess Masters.</string>
+    <string name="explore_retry">Retry</string>
+    <string name="explore_legend">White wins  /  Draws  /  Black wins</string>
+    <string name="explore_summary">%,d games</string>
+    <string name="explore_move">Move</string>
+    <string name="explore_games">Games</string>
+    <string name="explore_outcomes">White / Draw / Black</string>
+    <string name="explore_hint">Tap a move to play it on the analysis board.</string>
+    <string name="explore_examples">Featured master games</string>
+    <string name="explore_example_hint">Tap a game to view its notation.</string>
+    <string name="explore_auth">Lichess requires authentication. Use a personal access token with no permissions. It stays in memory for this session.</string>
+    <string name="explore_token">Lichess access token</string>
+    <string name="explore_create">Create token on Lichess</string>
+    <string name="explore_connect">Connect</string>
+    <string name="explore_changes">The board has changed. Reopen the explorer.</string>
+    <string name="explore_results">%1$s White wins, %2$s draws, %3$s Black wins</string>
+</resources>

@@ -1,0 +1,75 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/board_header" android:tag="m3_ignore"
+    android:layout_width="match_parent" android:layout_height="48dp"
+    android:gravity="center_vertical" android:baselineAligned="false">
+    <ImageButton android:id="@+id/home_menu" android:layout_width="48dp"
+        android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/home_menu" app:tint="?attr/colorOnSurface"
+        app:srcCompat="@drawable/ic_home_menu" />
+    <TextView android:id="@+id/board_title" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end"
+        android:textAppearance="?attr/textAppearanceTitleMedium" android:textColor="?attr/colorOnSurface" />
+    <ImageButton android:id="@+id/home_pause" android:layout_width="48dp"
+        android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/home_pause" app:tint="?attr/colorOnSurface" />
+    <LinearLayout
+        android:id="@+id/custom1Item"
+        android:orientation="vertical"
+        android:layout_width="48dp"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true">
+
+        <FrameLayout
+            android:id="@+id/custom1Pill"
+            android:layout_width="48dp"
+            android:layout_height="32dp"
+            android:duplicateParentState="true"
+            android:background="@drawable/nav_indicator_pill">
+
+            <ImageButton
+                android:id="@+id/custom1Button"
+                android:contentDescription="@string/buttonDesc_custom1"
+                android:background="@null"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:clickable="false"
+                android:focusable="false" />
+        </FrameLayout>
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/custom2Item"
+        android:orientation="vertical"
+        android:layout_width="48dp"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true">
+
+        <FrameLayout
+            android:id="@+id/custom2Pill"
+            android:layout_width="48dp"
+            android:layout_height="32dp"
+            android:duplicateParentState="true"
+            android:background="@drawable/nav_indicator_pill">
+
+            <ImageButton
+                android:id="@+id/custom2Button"
+                android:contentDescription="@string/buttonDesc_custom2"
+                android:background="@null"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:clickable="false"
+                android:focusable="false" />
+        </FrameLayout>
+    </LinearLayout>
+    <ImageButton android:id="@+id/home_more" android:layout_width="48dp"
+        android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/home_more" app:tint="?attr/colorOnSurface"
+        app:srcCompat="@drawable/ic_home_more" />
+</LinearLayout>

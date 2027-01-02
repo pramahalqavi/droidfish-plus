@@ -7,14 +7,14 @@
     <color name="White">#FFFFFF</color>
 
     <!-- Material Design 3 Light Tokens -->
-    <color name="md_theme_primary">#00658F</color>
+    <color name="md_theme_primary">#006B56</color>
     <color name="md_theme_onPrimary">#FFFFFF</color>
-    <color name="md_theme_primaryContainer">#C7E7FF</color>
-    <color name="md_theme_onPrimaryContainer">#001E2E</color>
+    <color name="md_theme_primaryContainer">#B2F4DE</color>
+    <color name="md_theme_onPrimaryContainer">#002119</color>
     <color name="md_theme_secondary">#4F606E</color>
     <color name="md_theme_onSecondary">#FFFFFF</color>
-    <color name="md_theme_secondaryContainer">#D2E5F5</color>
-    <color name="md_theme_onSecondaryContainer">#0B1D29</color>
+    <color name="md_theme_secondaryContainer">#CFE9DF</color>
+    <color name="md_theme_onSecondaryContainer">#08251D</color>
     <color name="md_theme_tertiary">#63597C</color>
     <color name="md_theme_onTertiary">#FFFFFF</color>
     <color name="md_theme_tertiaryContainer">#E9DDFF</color>
@@ -23,7 +23,7 @@
     <color name="md_theme_onError">#FFFFFF</color>
     <color name="md_theme_errorContainer">#FFDAD6</color>
     <color name="md_theme_onErrorContainer">#410002</color>
-    <color name="md_theme_background">#F7F9FC</color>
+    <color name="md_theme_background">#F6FAF8</color>
     <color name="md_theme_onBackground">#191C1E</color>
     <color name="md_theme_surface">#FFFFFF</color>
     <color name="md_theme_onSurface">#191C1E</color>
@@ -34,7 +34,7 @@
     <color name="md_theme_surfaceContainerLowest">#FFFFFF</color>
     <color name="md_theme_surfaceContainerLow">#F1F4F8</color>
     <color name="md_theme_surfaceContainer">#EBEFF3</color>
-    <color name="md_theme_surfaceContainerHigh">#E5E9EE</color>
+    <color name="md_theme_surfaceContainerHigh">#EAF3EF</color>
     <color name="md_theme_surfaceContainerHighest">#DFE3E8</color>
 
     <!-- Chess Timer Pill Colors -->

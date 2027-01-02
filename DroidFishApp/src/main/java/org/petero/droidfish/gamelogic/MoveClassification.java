@@ -17,6 +17,12 @@ public enum MoveClassification {
     MISS(0xFFEE5555, 0x55EE5555, "✕"),
     BLUNDER(0xFFCA3431, 0x55CA3431, "??");
 
+    /** Keep a finished badge when analysis stops, but never leave a pending one spinning. */
+    public static MoveClassification awaitingScore(MoveClassification cached, boolean analyzing) {
+        if (cached != null && cached != LOADING) return cached;
+        return analyzing ? LOADING : NONE;
+    }
+
     private final int badgeColor;
     private final int highlightColor;
     private final String glyph;

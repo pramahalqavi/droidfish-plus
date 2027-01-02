@@ -1,0 +1,84 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/buttons" android:tag="m3_ignore"
+    android:layout_width="match_parent" android:layout_height="48dp"
+    android:gravity="center_vertical" android:baselineAligned="false">
+    <ImageButton android:id="@+id/home_first" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/home_first" app:tint="?attr/colorOnSurface"
+        app:srcCompat="@android:drawable/ic_media_previous" />
+    <LinearLayout
+        android:id="@+id/undoItem"
+        android:orientation="vertical"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true">
+
+        <FrameLayout
+            android:id="@+id/undoPill"
+            android:layout_width="64dp"
+            android:layout_height="32dp"
+            android:duplicateParentState="true"
+            android:background="@drawable/nav_indicator_pill">
+
+            <ImageButton
+                android:id="@+id/undoButton"
+                android:contentDescription="@string/buttonDesc_back"
+                android:background="@null"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:clickable="false"
+                android:focusable="false" />
+        </FrameLayout>
+    </LinearLayout>
+    <TextView
+        android:id="@+id/modeItem"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1.7"
+        android:gravity="center"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="@string/history_start"
+        android:textSize="14sp"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:background="?attr/selectableItemBackground"
+        android:focusable="true" />
+    <LinearLayout
+        android:id="@+id/redoItem"
+        android:orientation="vertical"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true">
+
+        <FrameLayout
+            android:id="@+id/redoPill"
+            android:layout_width="64dp"
+            android:layout_height="32dp"
+            android:duplicateParentState="true"
+            android:background="@drawable/nav_indicator_pill">
+
+            <ImageButton
+                android:id="@+id/redoButton"
+                android:contentDescription="@string/buttonDesc_forward"
+                android:background="@null"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:clickable="false"
+                android:focusable="false" />
+        </FrameLayout>
+    </LinearLayout>
+    <ImageButton android:id="@+id/home_last" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/home_last" app:tint="?attr/colorOnSurface"
+        app:srcCompat="@android:drawable/ic_media_next" />
+</LinearLayout>

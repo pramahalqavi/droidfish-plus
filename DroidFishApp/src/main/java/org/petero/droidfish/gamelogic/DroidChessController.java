@@ -77,13 +77,13 @@ public class DroidChessController {
             updateComputeThreads();
         }
     }
-    private boolean arScanActive;
+    private boolean analysisSuspended;
 
     /** Suspend background analysis, never an engine playing a game. */
-    public synchronized void setArScanActive(boolean active) {
-        if (arScanActive == active)
+    public synchronized void setAnalysisSuspended(boolean active) {
+        if (analysisSuspended == active)
             return;
-        arScanActive = active;
+        analysisSuspended = active;
         if (game != null && gameMode.analysisMode()) {
             searchId++;
             updateComputeThreads();
@@ -350,6 +350,12 @@ public class DroidChessController {
         if (game == null)
             return false;
         return gameMode.humansTurn(game.currPos().whiteMove);
+    }
+
+    /** Whether an analysis search is pending for the board. */
+    public final synchronized boolean analysisRequested() {
+        return !analysisSuspended && computerPlayer != null &&
+                computerPlayer.getSearchType() == SearchType.ANALYZE;
     }
 
     /** Return true if computer player is using CPU power. */
@@ -1074,7 +1080,7 @@ public class DroidChessController {
     /** Start/stop computer thinking/analysis as appropriate. */
     private void updateComputeThreads() {
         boolean alive = game.tree.getGameState() == GameState.ALIVE;
-        if ((arScanActive || (guiPaused && profile != BatteryProfile.PERFORMANCE)) && gameMode.analysisMode()) {
+        if ((analysisSuspended || (guiPaused && profile != BatteryProfile.PERFORMANCE)) && gameMode.analysisMode()) {
             computerPlayer.stopSearch();
             return;
         }

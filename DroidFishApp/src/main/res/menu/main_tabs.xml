@@ -1,0 +1,7 @@
+<menu xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/tab_analysis" android:title="@string/home_analysis" android:icon="@drawable/ic_engine" />
+    <item android:id="@+id/tab_play" android:title="@string/home_play" android:icon="@drawable/ic_play" />
+    <item android:id="@+id/tab_scan" android:title="@string/home_scan" android:icon="@drawable/ic_scan" />
+    <item android:id="@+id/tab_file" android:title="@string/home_file" android:icon="@drawable/ic_folder" />
+    <item android:id="@+id/tab_settings" android:title="@string/home_settings" android:icon="@drawable/ic_settings" />
+</menu>

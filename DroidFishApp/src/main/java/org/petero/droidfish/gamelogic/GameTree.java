@@ -1088,6 +1088,10 @@ public class GameTree {
             this.postComment = postComment;
         }
 
+        public String notation(boolean localized) {
+            return localized ? moveStrLocal : moveStr;
+        }
+
         public Node getParent() {
             return parent;
         }

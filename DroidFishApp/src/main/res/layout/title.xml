@@ -30,6 +30,21 @@
             android:tag="title">
 
             <TextView
+                android:id="@+id/opening_title"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
+                android:focusable="true"
+                android:background="?attr/selectableItemBackground"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/white_clock"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -58,6 +73,7 @@
                 android:textStyle="bold"
                 android:textColor="?attr/colorOnSurface"
                 android:tag="title"
+                android:maxLines="1"
                 android:ellipsize="middle"
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
